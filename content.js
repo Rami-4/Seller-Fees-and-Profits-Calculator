@@ -58,15 +58,18 @@
     const STORAGE_KEY = 'seller_calc_enabled_stores';
     const PRO_STORAGE_KEY = 'seller_calc_is_pro';
     const SOURCING_STORAGE_KEY = 'seller_calc_sourcing_list';
+    const RATING_STORAGE_KEY = 'seller_calc_rating_state';
+    const RATING_URL = 'https://chromewebstore.google.com/detail/seller-fees-profits-calcu/bkdconiccjbpjpddfagejnegpibaclcn/reviews?utm_source=item-share-cb';
     const MAX_SOURCING_ITEMS = 50;
 
     let proCache = true; // Fully unlocked by default for all users
     let storesCache = { ebay: true, amazon: true, etsy: true, walmart: true, poshmark: true, stripe: true };
     let sourcingCache = [];
+    let ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false };
 
     function syncFromStorage() {
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-            chrome.storage.local.get([PRO_STORAGE_KEY, STORAGE_KEY, SOURCING_STORAGE_KEY], (res) => {
+            chrome.storage.local.get([PRO_STORAGE_KEY, STORAGE_KEY, SOURCING_STORAGE_KEY, RATING_STORAGE_KEY], (res) => {
                 if (res) {
                     if (res[PRO_STORAGE_KEY] !== undefined) {
                         proCache = res[PRO_STORAGE_KEY] === true || res[PRO_STORAGE_KEY] === 'true';
@@ -76,6 +79,9 @@
                     }
                     if (Array.isArray(res[SOURCING_STORAGE_KEY])) {
                         sourcingCache = [...res[SOURCING_STORAGE_KEY]];
+                    }
+                    if (res[RATING_STORAGE_KEY] && typeof res[RATING_STORAGE_KEY] === 'object') {
+                        ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false, ...res[RATING_STORAGE_KEY] };
                     }
                     if (activeWidgetInstance) {
                         activeWidgetInstance.updateData(scrapeCurrentListing());
@@ -95,6 +101,10 @@
                 const l = localStorage.getItem(SOURCING_STORAGE_KEY);
                 if (l) sourcingCache = JSON.parse(l);
             } catch (e) { }
+            try {
+                const r = localStorage.getItem(RATING_STORAGE_KEY);
+                if (r) ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false, ...JSON.parse(r) };
+            } catch (e) { }
         }
     }
     syncFromStorage();
@@ -110,6 +120,9 @@
                 }
                 if (changes[SOURCING_STORAGE_KEY] && Array.isArray(changes[SOURCING_STORAGE_KEY].newValue)) {
                     sourcingCache = [...changes[SOURCING_STORAGE_KEY].newValue];
+                }
+                if (changes[RATING_STORAGE_KEY] && changes[RATING_STORAGE_KEY].newValue) {
+                    ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false, ...changes[RATING_STORAGE_KEY].newValue };
                 }
                 if (activeWidgetInstance) {
                     activeWidgetInstance.updateData(scrapeCurrentListing());
@@ -150,6 +163,19 @@
             chrome.storage.local.set({ [SOURCING_STORAGE_KEY]: sourcingCache });
         }
         try { localStorage.setItem(SOURCING_STORAGE_KEY, JSON.stringify(sourcingCache)); } catch (e) { }
+    }
+    function getRatingState() {
+        return { ...ratingCache };
+    }
+    function saveRatingState(state) {
+        ratingCache = { ...ratingCache, ...state };
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.set({ [RATING_STORAGE_KEY]: ratingCache });
+        }
+        try { localStorage.setItem(RATING_STORAGE_KEY, JSON.stringify(ratingCache)); } catch (e) { }
+    }
+    function shouldShowRatingBanner() {
+        return !ratingCache.dismissed && !ratingCache.rated && (ratingCache.calcCount >= 3 || ratingCache.exportedCsv);
     }
 
     const cleanPrice = (str) => {
@@ -1136,6 +1162,12 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Tiny Non-Intrusive Rating Banner -->
+                    <div id="sc-rateBanner" class="seller-calc-rate-banner" style="display: none;">
+                        <a href="${RATING_URL}" target="_blank" rel="noopener noreferrer" id="sc-rateLink" class="seller-calc-rate-link">Saved you time? Leave a quick rating ⭐</a>
+                        <button type="button" id="sc-dismissRateBtn" class="seller-calc-rate-dismiss" title="Dismiss" aria-label="Dismiss rating prompt">×</button>
+                    </div>
                 </div>
             `;
 
@@ -1143,6 +1175,31 @@
             const viewSourcing = container.querySelector('#seller-calc-view-sourcing');
             const viewSettings = container.querySelector('#seller-calc-view-settings');
             const viewSupport = container.querySelector('#seller-calc-view-support');
+            const rateBanner = container.querySelector('#sc-rateBanner');
+            let currentActiveView = viewMain;
+            let lastCountedCalcKey = '';
+            let calcCountTimer = null;
+
+            function updateRatingBanner() {
+                if (!rateBanner) return;
+                const onEligibleView = currentActiveView === viewMain || currentActiveView === viewSourcing;
+                rateBanner.style.display = (onEligibleView && shouldShowRatingBanner()) ? 'flex' : 'none';
+            }
+
+            function scheduleCalcCount(sellPrice) {
+                if (sellPrice <= 0 || ratingCache.dismissed || ratingCache.rated || ratingCache.calcCount >= 3) return;
+                const calcKey = `${window.location.href}|${sellPrice.toFixed(2)}`;
+                if (calcKey === lastCountedCalcKey) return;
+                clearTimeout(calcCountTimer);
+                calcCountTimer = setTimeout(() => {
+                    if (sellPriceVal <= 0) return;
+                    const latestKey = `${window.location.href}|${sellPriceVal.toFixed(2)}`;
+                    if (latestKey === lastCountedCalcKey) return;
+                    lastCountedCalcKey = latestKey;
+                    saveRatingState({ calcCount: (ratingCache.calcCount || 0) + 1 });
+                    updateRatingBanner();
+                }, 1000);
+            }
 
             const costInp = container.querySelector('#sc-cost');
             const sellPriceInp = container.querySelector('#sc-sellPrice');
@@ -1211,6 +1268,8 @@
                     `;
                     tableBody.appendChild(tr);
                 });
+
+                scheduleCalcCount(sellPrice);
             }
 
             function restrictToPositiveNumbers(input) {
@@ -1359,9 +1418,11 @@
 
             // Navigation
             function showView(target) {
+                currentActiveView = target;
                 [viewMain, viewSourcing, viewSettings, viewSupport].forEach(v => {
                     if (v) v.style.display = v === target ? 'block' : 'none';
                 });
+                updateRatingBanner();
             }
 
             const openSourcingView = () => {
@@ -1428,6 +1489,22 @@
                             copyEmailBtn.classList.remove('copied');
                         }, 2000);
                     }
+                });
+            }
+
+            const rateLink = container.querySelector('#sc-rateLink');
+            if (rateLink) {
+                rateLink.addEventListener('click', () => {
+                    saveRatingState({ rated: true });
+                    updateRatingBanner();
+                });
+            }
+
+            const dismissRateBtn = container.querySelector('#sc-dismissRateBtn');
+            if (dismissRateBtn) {
+                dismissRateBtn.addEventListener('click', () => {
+                    saveRatingState({ dismissed: true });
+                    updateRatingBanner();
                 });
             }
 
@@ -1672,6 +1749,8 @@
                 const csvContent = "\uFEFF" + [headers.map(escapeCsv).join(','), ...rows].join('\r\n');
                 const filename = `sourcing_scout_list_${new Date().toISOString().split('T')[0]}.csv`;
                 downloadCsvData(csvContent, filename);
+                saveRatingState({ exportedCsv: true });
+                updateRatingBanner();
                 showToast(`📥 Exported CSV sheet with ${list.length} scouted items!`);
             });
 
@@ -1695,6 +1774,7 @@
             }
 
             calculate();
+            updateRatingBanner();
         }
 
         function renderMinimizedBadge() {
@@ -1757,6 +1837,14 @@
                         const activePrice = sellPriceVal > 0 ? sellPriceVal : (currentData.price > 0 ? currentData.price : 0);
                         const displayPrice = activePrice > 0 ? `$${activePrice.toFixed(2)}` : '';
                         badgeSpan.textContent = displayPrice ? `Seller Calculator (${displayPrice})` : `Seller Calculator`;
+                    }
+                } else {
+                    const banner = container.querySelector('#sc-rateBanner');
+                    const vMain = container.querySelector('#seller-calc-view-main');
+                    const vSourcing = container.querySelector('#seller-calc-view-sourcing');
+                    const onEligibleView = (vMain && vMain.style.display !== 'none') || (vSourcing && vSourcing.style.display !== 'none');
+                    if (banner) {
+                        banner.style.display = (onEligibleView && shouldShowRatingBanner()) ? 'flex' : 'none';
                     }
                 }
             }
