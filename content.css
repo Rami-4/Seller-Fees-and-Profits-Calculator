@@ -138,6 +138,31 @@
     display: inline-block;
 }
 
+.seller-calc-icon-btn {
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #94a3b8;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+    width: 25px;
+    height: 25px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+    line-height: 1;
+}
+
+.seller-calc-icon-btn:hover {
+    color: #38bdf8;
+    background: #334155;
+    border-color: #475569;
+}
+
 .seller-calc-close-btn {
     background: #1e293b;
     border: 1px solid #475569;
@@ -634,6 +659,126 @@
 
 .seller-calc-switch input:checked + .seller-calc-slider:before {
     transform: translateX(18px);
+}
+
+/* Support / FAQ & Contact View */
+.seller-calc-support-card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 12px;
+}
+
+.seller-calc-support-heading {
+    font-size: 12px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin: 0 0 4px 0;
+}
+
+.seller-calc-support-text {
+    font-size: 11px;
+    color: #cbd5e1;
+    line-height: 1.45;
+    margin: 0 0 10px 0;
+}
+
+.seller-calc-support-email-box {
+    background: #0f172a;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #38bdf8;
+    text-align: center;
+    margin-bottom: 10px;
+    user-select: all;
+    word-break: break-all;
+}
+
+.seller-calc-support-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.seller-calc-support-primary-btn,
+.seller-calc-support-secondary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.seller-calc-support-primary-btn {
+    background: #0284c7;
+    border: 1px solid #0369a1;
+    color: #ffffff !important;
+}
+
+.seller-calc-support-primary-btn:hover {
+    background: #0369a1;
+}
+
+.seller-calc-support-secondary-btn {
+    background: #0f172a;
+    border: 1px solid #334155;
+    color: #cbd5e1;
+}
+
+.seller-calc-support-secondary-btn:hover {
+    background: #334155;
+    color: #ffffff;
+}
+
+.seller-calc-support-secondary-btn.copied {
+    background: rgba(34, 197, 94, 0.18);
+    border-color: rgba(34, 197, 94, 0.5);
+    color: #86efac;
+}
+
+.seller-calc-faq-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.seller-calc-faq-heading {
+    font-size: 11px;
+    font-weight: 700;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-bottom: 2px;
+}
+
+.seller-calc-faq-item {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.seller-calc-faq-q {
+    font-size: 11px;
+    font-weight: 600;
+    color: #f1f5f9;
+    margin-bottom: 3px;
+}
+
+.seller-calc-faq-a {
+    font-size: 10.5px;
+    color: #94a3b8;
+    line-height: 1.4;
 }
 
 /* Minimized Floating Badge Trigger */

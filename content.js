@@ -991,6 +991,7 @@
                                 <button id="sc-toSettingsBtn" class="seller-calc-header-btn" title="Configure Stores">
                                     🏪 Stores
                                 </button>
+                                <button id="sc-toSupportBtn" class="seller-calc-icon-btn" title="FAQ & Contact" aria-label="FAQ and Contact">?</button>
                                 <button id="sc-minimizeBtn" class="seller-calc-close-btn" title="Minimize Widget">✕</button>
                             </div>
                         </div>
@@ -1101,12 +1102,47 @@
                         </div>
                         <div id="sc-storesList"></div>
                     </div>
+
+                    <!-- FAQ & Contact View -->
+                    <div id="seller-calc-view-support" style="display: none;">
+                        <div class="seller-calc-header-bar">
+                            <h3 class="seller-calc-title">💬 FAQ & Contact</h3>
+                            <button id="sc-backFromSupportBtn" class="seller-calc-header-btn">← Back</button>
+                        </div>
+
+                        <div class="seller-calc-support-card">
+                            <p class="seller-calc-support-heading">Have a feature idea, concern, or bug?</p>
+                            <p class="seller-calc-support-text">Like to share a new feature to add, or have concerns or bugs to report? Simply reach out to us anytime:</p>
+                            <div class="seller-calc-support-email-box">qualityservicewarehouse@gmail.com</div>
+                            <div class="seller-calc-support-actions">
+                                <a href="mailto:qualityservicewarehouse@gmail.com?subject=Seller%20Fees%20%26%20Profits%20Calculator%20Feedback" class="seller-calc-support-primary-btn">✉️ Email Support</a>
+                                <button type="button" id="sc-copyEmailBtn" class="seller-calc-support-secondary-btn">📋 Copy Email</button>
+                            </div>
+                        </div>
+
+                        <div class="seller-calc-faq-section">
+                            <div class="seller-calc-faq-heading">Quick FAQ</div>
+                            <div class="seller-calc-faq-item">
+                                <div class="seller-calc-faq-q">Which sites support 1-Click Auto-Fill?</div>
+                                <div class="seller-calc-faq-a">Amazon, eBay, Walmart, Poshmark, and Etsy product listing pages.</div>
+                            </div>
+                            <div class="seller-calc-faq-item">
+                                <div class="seller-calc-faq-q">How is Break-Even calculated?</div>
+                                <div class="seller-calc-faq-a">It calculates the minimum selling price needed to cover Item Cost, Shipping, and each store's percentage + fixed fees ($0.00 net profit).</div>
+                            </div>
+                            <div class="seller-calc-faq-item">
+                                <div class="seller-calc-faq-q">Where is my Scout List data stored?</div>
+                                <div class="seller-calc-faq-a">100% locally in your browser. Nothing is sent to external servers, and all features are completely free.</div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             `;
 
             const viewMain = container.querySelector('#seller-calc-view-main');
             const viewSourcing = container.querySelector('#seller-calc-view-sourcing');
             const viewSettings = container.querySelector('#seller-calc-view-settings');
+            const viewSupport = container.querySelector('#seller-calc-view-support');
 
             const costInp = container.querySelector('#sc-cost');
             const sellPriceInp = container.querySelector('#sc-sellPrice');
@@ -1322,41 +1358,78 @@
             });
 
             // Navigation
-            container.querySelector('#sc-headerListBtn').addEventListener('click', () => {
-                viewMain.style.display = 'none';
-                viewSettings.style.display = 'none';
-                viewSourcing.style.display = 'block';
-                renderSourcingList();
-            });
+            function showView(target) {
+                [viewMain, viewSourcing, viewSettings, viewSupport].forEach(v => {
+                    if (v) v.style.display = v === target ? 'block' : 'none';
+                });
+            }
 
-            container.querySelector('#sc-openSourcingBtn').addEventListener('click', () => {
-                viewMain.style.display = 'none';
-                viewSettings.style.display = 'none';
-                viewSourcing.style.display = 'block';
+            const openSourcingView = () => {
+                showView(viewSourcing);
                 renderSourcingList();
-            });
+            };
 
-            container.querySelector('#sc-backFromListBtn').addEventListener('click', () => {
-                viewSourcing.style.display = 'none';
-                viewMain.style.display = 'block';
+            const returnToMainView = () => {
+                showView(viewMain);
                 const count = getSourcingList().length;
                 container.querySelector('#sc-headerListCount').textContent = count;
                 container.querySelector('#sc-sourcingBadge').textContent = `${count}/50`;
                 calculate();
-            });
+            };
+
+            container.querySelector('#sc-headerListBtn').addEventListener('click', openSourcingView);
+            container.querySelector('#sc-openSourcingBtn').addEventListener('click', openSourcingView);
+            container.querySelector('#sc-backFromListBtn').addEventListener('click', returnToMainView);
 
             container.querySelector('#sc-toSettingsBtn').addEventListener('click', () => {
-                viewMain.style.display = 'none';
-                viewSourcing.style.display = 'none';
-                viewSettings.style.display = 'block';
+                showView(viewSettings);
                 renderStoresSettings();
             });
+            container.querySelector('#sc-backFromSettingsBtn').addEventListener('click', returnToMainView);
 
-            container.querySelector('#sc-backFromSettingsBtn').addEventListener('click', () => {
-                viewSettings.style.display = 'none';
-                viewMain.style.display = 'block';
-                calculate();
+            container.querySelector('#sc-toSupportBtn').addEventListener('click', () => {
+                showView(viewSupport);
             });
+            container.querySelector('#sc-backFromSupportBtn').addEventListener('click', returnToMainView);
+
+            const copyEmailBtn = container.querySelector('#sc-copyEmailBtn');
+            let copyResetTimer;
+            if (copyEmailBtn) {
+                copyEmailBtn.addEventListener('click', async () => {
+                    const email = 'qualityservicewarehouse@gmail.com';
+                    let copied = false;
+                    try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            await navigator.clipboard.writeText(email);
+                            copied = true;
+                        }
+                    } catch (e) { }
+
+                    if (!copied) {
+                        try {
+                            const temp = document.createElement('textarea');
+                            temp.value = email;
+                            temp.setAttribute('readonly', '');
+                            temp.style.position = 'fixed';
+                            temp.style.opacity = '0';
+                            document.body.appendChild(temp);
+                            temp.select();
+                            copied = document.execCommand('copy');
+                            temp.remove();
+                        } catch (e) { }
+                    }
+
+                    if (copied) {
+                        clearTimeout(copyResetTimer);
+                        copyEmailBtn.textContent = '✅ Copied!';
+                        copyEmailBtn.classList.add('copied');
+                        copyResetTimer = setTimeout(() => {
+                            copyEmailBtn.textContent = '📋 Copy Email';
+                            copyEmailBtn.classList.remove('copied');
+                        }, 2000);
+                    }
+                });
+            }
 
             // Sourcing Sheet View Rendering
             function renderSourcingList() {

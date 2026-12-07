@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Seller Fees & Profits Calculator",
-  "version": "2",
+  "version": "2.0.2",
+  "version_name": "2.02",
   "description": "Instantly calculate net profit, fees, break-even price, and 1-click import listings.",
   "icons": {
     "16": "icons/icon16.png",
