@@ -65,7 +65,7 @@
     let proCache = true; // Fully unlocked by default for all users
     let storesCache = { ebay: true, amazon: true, etsy: true, walmart: true, poshmark: true, stripe: true };
     let sourcingCache = [];
-    let ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false };
+    let ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false };
 
     function syncFromStorage() {
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -81,7 +81,7 @@
                         sourcingCache = [...res[SOURCING_STORAGE_KEY]];
                     }
                     if (res[RATING_STORAGE_KEY] && typeof res[RATING_STORAGE_KEY] === 'object') {
-                        ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false, ...res[RATING_STORAGE_KEY] };
+                        ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, ...res[RATING_STORAGE_KEY] };
                     }
                     if (activeWidgetInstance) {
                         activeWidgetInstance.updateData(scrapeCurrentListing());
@@ -103,7 +103,7 @@
             } catch (e) { }
             try {
                 const r = localStorage.getItem(RATING_STORAGE_KEY);
-                if (r) ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false, ...JSON.parse(r) };
+                if (r) ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, ...JSON.parse(r) };
             } catch (e) { }
         }
     }
@@ -122,7 +122,7 @@
                     sourcingCache = [...changes[SOURCING_STORAGE_KEY].newValue];
                 }
                 if (changes[RATING_STORAGE_KEY] && changes[RATING_STORAGE_KEY].newValue) {
-                    ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, rated: false, ...changes[RATING_STORAGE_KEY].newValue };
+                    ratingCache = { calcCount: 0, exportedCsv: false, dismissed: false, ...changes[RATING_STORAGE_KEY].newValue };
                 }
                 if (activeWidgetInstance) {
                     activeWidgetInstance.updateData(scrapeCurrentListing());
@@ -175,7 +175,7 @@
         try { localStorage.setItem(RATING_STORAGE_KEY, JSON.stringify(ratingCache)); } catch (e) { }
     }
     function shouldShowRatingBanner() {
-        return !ratingCache.dismissed && !ratingCache.rated && (ratingCache.calcCount >= 3 || ratingCache.exportedCsv);
+        return !ratingCache.dismissed && (ratingCache.calcCount >= 3 || ratingCache.exportedCsv);
     }
 
     const cleanPrice = (str) => {
@@ -1187,7 +1187,7 @@
             }
 
             function scheduleCalcCount(sellPrice) {
-                if (sellPrice <= 0 || ratingCache.dismissed || ratingCache.rated || ratingCache.calcCount >= 3) return;
+                if (sellPrice <= 0 || ratingCache.dismissed || ratingCache.calcCount >= 3) return;
                 const calcKey = `${window.location.href}|${sellPrice.toFixed(2)}`;
                 if (calcKey === lastCountedCalcKey) return;
                 clearTimeout(calcCountTimer);
@@ -1489,14 +1489,6 @@
                             copyEmailBtn.classList.remove('copied');
                         }, 2000);
                     }
-                });
-            }
-
-            const rateLink = container.querySelector('#sc-rateLink');
-            if (rateLink) {
-                rateLink.addEventListener('click', () => {
-                    saveRatingState({ rated: true });
-                    updateRatingBanner();
                 });
             }
 
