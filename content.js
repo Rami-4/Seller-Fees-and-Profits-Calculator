@@ -1655,7 +1655,7 @@
                         </div>
 
                         <!-- Summary Metrics -->
-                        <div class="seller-calc-amz-summary-grid">
+                        <div class="seller-calc-amz-summary-grid" style="margin-bottom: 0;">
                             <div class="seller-calc-amz-summary-card">
                                 <span class="seller-calc-amz-summary-label">Cost / Unit</span>
                                 <span class="seller-calc-amz-summary-val" id="sc-amzCostPerUnit">$0.00</span>
@@ -1671,18 +1671,6 @@
                             <div class="seller-calc-amz-summary-card">
                                 <span class="seller-calc-amz-summary-label" id="sc-amzRoiOrTotalLabel">ROI</span>
                                 <span class="seller-calc-amz-summary-val" id="sc-amzRoiVal">-</span>
-                            </div>
-                        </div>
-
-                        <!-- FBA vs FBM Quick Comparison -->
-                        <div class="seller-calc-amz-compare-bar">
-                            <div class="seller-calc-amz-compare-item" id="sc-amzCompareFbaBox">
-                                <span class="seller-calc-amz-row-muted">FBA Net Profit</span>
-                                <strong id="sc-amzCompareFbaVal">$0.00</strong>
-                            </div>
-                            <div class="seller-calc-amz-compare-item" id="sc-amzCompareFbmBox">
-                                <span class="seller-calc-amz-row-muted">FBM Net Profit</span>
-                                <strong id="sc-amzCompareFbmVal">$0.00</strong>
                             </div>
                         </div>
                     </div>
@@ -2213,25 +2201,6 @@
                     roiLabelEl.textContent = 'ROI';
                     roiValEl.textContent = activeRoi !== null ? `${activeRoi.toFixed(0)}%` : '-';
                     roiValEl.style.color = activeRoi !== null ? (activeRoi < 0 ? '#ef4444' : '#4ade80') : '#94a3b8';
-                }
-
-                // Comparison Strip
-                const cmpFbaVal = container.querySelector('#sc-amzCompareFbaVal');
-                const cmpFbmVal = container.querySelector('#sc-amzCompareFbmVal');
-                const cmpFbaBox = container.querySelector('#sc-amzCompareFbaBox');
-                const cmpFbmBox = container.querySelector('#sc-amzCompareFbmBox');
-
-                cmpFbaVal.textContent = `${formatAmzMoney(fbaNetProfit)} (${fbaNetMargin.toFixed(1)}%)`;
-                cmpFbaVal.style.color = fbaNetProfit < 0 ? '#ef4444' : (fbaNetProfit > 0 ? '#4ade80' : '#f8fafc');
-                cmpFbmVal.textContent = `${formatAmzMoney(fbmNetProfit)} (${fbmNetMargin.toFixed(1)}%)`;
-                cmpFbmVal.style.color = fbmNetProfit < 0 ? '#ef4444' : (fbmNetProfit > 0 ? '#4ade80' : '#f8fafc');
-
-                if (activeRevenue > 0) {
-                    cmpFbaBox.classList.toggle('winner', fbaNetProfit >= fbmNetProfit);
-                    cmpFbmBox.classList.toggle('winner', fbmNetProfit > fbaNetProfit);
-                } else {
-                    cmpFbaBox.classList.remove('winner');
-                    cmpFbmBox.classList.remove('winner');
                 }
             }
 

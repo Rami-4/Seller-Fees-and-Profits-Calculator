@@ -1169,28 +1169,6 @@
     color: #f8fafc;
 }
 
-.seller-calc-amz-compare-bar {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-    background: #0f172a;
-    border: 1px solid #334155;
-    border-radius: 6px;
-    padding: 6px 8px;
-    font-size: 10px;
-}
-
-.seller-calc-amz-compare-item {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-}
-
-.seller-calc-amz-compare-item.winner {
-    border-left: 2px solid #4ade80;
-    padding-left: 6px;
-}
-
 .seller-calc-amz-plan-toggle {
     display: inline-flex;
     align-items: center;
