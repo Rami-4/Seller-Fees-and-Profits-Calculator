@@ -62,6 +62,382 @@
     const RATING_URL = 'https://chromewebstore.google.com/detail/seller-fees-profits-calcu/bkdconiccjbpjpddfagejnegpibaclcn/reviews?utm_source=item-share-cb';
     const MAX_SOURCING_ITEMS = 50;
 
+    function isAmazonComSite() {
+        const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+        return host === 'amazon.com' || host.endsWith('.amazon.com');
+    }
+
+    // Official Amazon US Revenue Calculator Categories & Fee Rules
+    const AMAZON_REV_CATEGORIES = [
+        { id: 'home_kitchen', name: 'Home & Kitchen', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'appliances_small', name: 'Kitchen & Small Appliances', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'appliances_full', name: 'Full-Size Appliances', type: 'flat', rate: 0.08, minFee: 0.30, vcf: 0 },
+        { id: 'electronics', name: 'Consumer Electronics', type: 'flat', rate: 0.08, minFee: 0.30, vcf: 0 },
+        { id: 'computers', name: 'Computers', type: 'flat', rate: 0.08, minFee: 0.30, vcf: 0 },
+        { id: 'electronics_acc', name: 'Electronics & PC Accessories', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'video_game_consoles', name: 'Video Game Consoles', type: 'flat', rate: 0.08, minFee: 0.00, vcf: 1.80 },
+        { id: 'video_games', name: 'Video Games & Software', type: 'flat', rate: 0.15, minFee: 0.00, vcf: 1.80 },
+        { id: 'books', name: 'Books', type: 'flat', rate: 0.15, minFee: 0.00, vcf: 1.80 },
+        { id: 'music_dvd', name: 'Music, DVD & Blu-ray', type: 'flat', rate: 0.15, minFee: 0.00, vcf: 1.80 },
+        { id: 'apparel', name: 'Clothing & Accessories', type: 'apparel_tiered', minFee: 0.30, vcf: 0 },
+        { id: 'shoes_bags', name: 'Shoes, Handbags & Sunglasses', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'beauty_health', name: 'Beauty, Health & Personal Care', type: 'split_10', lowRate: 0.08, highRate: 0.15, threshold: 10, minFee: 0.30, vcf: 0 },
+        { id: 'baby', name: 'Baby Products', type: 'split_10', lowRate: 0.08, highRate: 0.15, threshold: 10, minFee: 0.30, vcf: 0 },
+        { id: 'grocery', name: 'Grocery & Gourmet Food', type: 'split_15', lowRate: 0.08, highRate: 0.15, threshold: 15, minFee: 0.00, vcf: 0 },
+        { id: 'toys', name: 'Toys & Games', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'sports', name: 'Sports & Outdoors', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'pet', name: 'Pet Supplies', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'office', name: 'Office Products', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'tools', name: 'Tools & Home Improvement', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
+        { id: 'automotive', name: 'Automotive & Powersports', type: 'flat', rate: 0.12, minFee: 0.30, vcf: 0 },
+        { id: 'industrial', name: 'Industrial & Scientific', type: 'flat', rate: 0.12, minFee: 0.30, vcf: 0 },
+        { id: 'jewelry', name: 'Jewelry', type: 'tiered_jewelry', minFee: 0.30, vcf: 0 },
+        { id: 'watches', name: 'Watches', type: 'tiered_watches', minFee: 0.30, vcf: 0 },
+        { id: 'amazon_device_acc', name: 'Amazon Device Accessories', type: 'flat', rate: 0.45, minFee: 0.30, vcf: 0 },
+        { id: 'other', name: 'Everything Else', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 }
+    ];
+
+    function getAmazonRevCategory(catId) {
+        return AMAZON_REV_CATEGORIES.find(c => c.id === catId) || AMAZON_REV_CATEGORIES[0];
+    }
+
+    function calculateAmazonReferralFee(salesPrice, catId) {
+        if (!salesPrice || salesPrice <= 0) return { referralFee: 0, effectiveRatePct: 0, vcf: 0 };
+        const cat = getAmazonRevCategory(catId);
+        let fee = 0;
+
+        if (cat.type === 'flat') {
+            fee = salesPrice * cat.rate;
+        } else if (cat.type === 'apparel_tiered') {
+            if (salesPrice <= 15) fee = salesPrice * 0.05;
+            else if (salesPrice <= 20) fee = salesPrice * 0.10;
+            else fee = salesPrice * 0.17;
+        } else if (cat.type === 'split_10' || cat.type === 'split_15') {
+            const thresh = cat.threshold || 10;
+            if (salesPrice <= thresh) {
+                fee = salesPrice * cat.lowRate;
+            } else {
+                fee = (thresh * cat.lowRate) + ((salesPrice - thresh) * cat.highRate);
+            }
+        } else if (cat.type === 'tiered_jewelry') {
+            fee = salesPrice <= 250
+                ? salesPrice * 0.20
+                : (250 * 0.20) + ((salesPrice - 250) * 0.05);
+        } else if (cat.type === 'tiered_watches') {
+            fee = salesPrice <= 1500
+                ? salesPrice * 0.16
+                : (1500 * 0.16) + ((salesPrice - 1500) * 0.03);
+        }
+
+        if (cat.minFee && fee < cat.minFee) {
+            fee = cat.minFee;
+        }
+        fee = Math.round(fee * 100) / 100;
+        const effectiveRatePct = salesPrice > 0 ? (fee / salesPrice) * 100 : 0;
+        return { referralFee: fee, effectiveRatePct, vcf: cat.vcf || 0 };
+    }
+
+    function classifyAmazonSizeTier(lengthIn, widthIn, heightIn, weightLb) {
+        const l = Math.max(0.1, Number(lengthIn) || 0);
+        const w = Math.max(0.1, Number(widthIn) || 0);
+        const h = Math.max(0.1, Number(heightIn) || 0);
+        const wtLb = Math.max(0.05, Number(weightLb) || 0);
+        const wtOz = wtLb * 16;
+
+        const sorted = [l, w, h].sort((a, b) => b - a);
+        const longest = sorted[0];
+        const median = sorted[1];
+        const shortest = sorted[2];
+        const girthPlusLength = longest + 2 * (median + shortest);
+        const cubicFeet = (l * w * h) / 1728;
+        const dimWeightLb = (l * w * h) / 139;
+        const maxWeightLb = Math.max(wtLb, dimWeightLb);
+
+        if (wtOz <= 15 && longest <= 15 && median <= 12 && shortest <= 0.75) {
+            return {
+                tierId: 'small_standard',
+                tierLabel: 'Small Standard',
+                isOversize: false,
+                shippingWeightLb: wtLb,
+                shippingWeightOz: wtOz,
+                cubicFeet
+            };
+        }
+        if (maxWeightLb <= 20 && longest <= 18 && median <= 14 && shortest <= 8) {
+            return {
+                tierId: 'large_standard',
+                tierLabel: 'Large Standard',
+                isOversize: false,
+                shippingWeightLb: maxWeightLb,
+                shippingWeightOz: maxWeightLb * 16,
+                cubicFeet
+            };
+        }
+        if (maxWeightLb <= 50 && longest <= 60 && median <= 30 && girthPlusLength <= 130) {
+            return {
+                tierId: 'small_oversize',
+                tierLabel: 'Small Oversize',
+                isOversize: true,
+                shippingWeightLb: maxWeightLb,
+                shippingWeightOz: maxWeightLb * 16,
+                cubicFeet
+            };
+        }
+        if (maxWeightLb <= 150 && longest <= 108 && girthPlusLength <= 130) {
+            return {
+                tierId: 'medium_oversize',
+                tierLabel: 'Medium Oversize',
+                isOversize: true,
+                shippingWeightLb: maxWeightLb,
+                shippingWeightOz: maxWeightLb * 16,
+                cubicFeet
+            };
+        }
+        if (maxWeightLb <= 150 && longest <= 108 && girthPlusLength <= 165) {
+            return {
+                tierId: 'large_oversize',
+                tierLabel: 'Large Oversize',
+                isOversize: true,
+                shippingWeightLb: maxWeightLb,
+                shippingWeightOz: maxWeightLb * 16,
+                cubicFeet
+            };
+        }
+        return {
+            tierId: 'special_oversize',
+            tierLabel: 'Special Oversize',
+            isOversize: true,
+            shippingWeightLb: maxWeightLb,
+            shippingWeightOz: maxWeightLb * 16,
+            cubicFeet
+        };
+    }
+
+    function estimateAmazonFbaFee(sizeInfo, itemPrice, season) {
+        const price = Number(itemPrice) || 0;
+        const oz = sizeInfo.shippingWeightOz;
+        const lb = sizeInfo.shippingWeightLb;
+        const isPeak = season === 'oct_dec';
+        const isApparel = false;
+        let base = 0;
+
+        if (sizeInfo.tierId === 'small_standard') {
+            if (oz <= 2) base = 3.40;
+            else if (oz <= 4) base = 3.43;
+            else if (oz <= 6) base = 3.48;
+            else if (oz <= 8) base = 3.55;
+            else if (oz <= 10) base = 3.72;
+            else if (oz <= 12) base = 3.90;
+            else if (oz <= 14) base = 4.12;
+            else base = 4.35;
+
+            if (price > 0 && price < 10) base = Math.max(2.29, base - 0.77);
+            else if (price >= 50) base += 0.51;
+            if (isPeak) base += 0.25;
+        } else if (sizeInfo.tierId === 'large_standard') {
+            if (oz <= 4) base = 3.73;
+            else if (oz <= 8) base = 3.94;
+            else if (oz <= 12) base = 4.17;
+            else if (oz <= 16) base = 4.37;
+            else if (lb <= 1.25) base = 4.82;
+            else if (lb <= 1.5) base = 5.20;
+            else if (lb <= 1.75) base = 5.35;
+            else if (lb <= 2.0) base = 5.49;
+            else if (lb <= 2.25) base = 5.65;
+            else if (lb <= 2.5) base = 5.83;
+            else if (lb <= 2.75) base = 5.99;
+            else if (lb <= 3.0) base = 6.18;
+            else {
+                const extraHalfLbs = Math.ceil((lb - 3.0) / 0.5);
+                base = 6.68 + (extraHalfLbs * 0.16);
+            }
+
+            if (price > 0 && price < 10) base = Math.max(2.60, base - 0.77);
+            else if (price >= 50) base += 0.31;
+            if (isPeak) base += (lb <= 1 ? 0.30 : 0.45);
+        } else if (sizeInfo.tierId === 'small_oversize') {
+            const extraLbs = Math.max(0, Math.ceil(lb - 1));
+            base = 9.61 + (extraLbs * 0.42);
+            if (isPeak) base += 1.05;
+        } else if (sizeInfo.tierId === 'medium_oversize') {
+            const extraLbs = Math.max(0, Math.ceil(lb - 1));
+            base = 19.05 + (extraLbs * 0.42);
+            if (isPeak) base += 1.50;
+        } else if (sizeInfo.tierId === 'large_oversize') {
+            const extraLbs = Math.max(0, Math.ceil(lb - 90));
+            base = 89.98 + (extraLbs * 0.83);
+            if (isPeak) base += 3.50;
+        } else {
+            const extraLbs = Math.max(0, Math.ceil(lb - 90));
+            base = 158.49 + (extraLbs * 0.83);
+            if (isPeak) base += 5.00;
+        }
+
+        // Apply 2026 3.5% Fuel & Logistics surcharge
+        const withSurcharge = base * 1.035;
+        return Math.round(withSurcharge * 100) / 100;
+    }
+
+    function estimateAmazonStorageCost(sizeInfo, season) {
+        const isPeak = season === 'oct_dec';
+        const ratePerCuFt = sizeInfo.isOversize
+            ? (isPeak ? 1.40 : 0.56)
+            : (isPeak ? 2.40 : 0.78);
+        return Math.round((sizeInfo.cubicFeet * ratePerCuFt) * 100) / 100;
+    }
+
+    function detectAmazonRevCategory(title, extraText) {
+        const text = `${title || ''} ${extraText || ''}`.toLowerCase();
+        if ((/\b(game\s*consoles?|video\s*game\s*consoles?|\bconsoles?\b)\b/i.test(text) || /\b(playstation|ps5|ps4|xbox\s*(?:series|one|360)|nintendo\s*switch|steam\s*deck)\b/i.test(text)) &&
+            !/\b(controller|case|cable|skin|cover|stand|bag|headset|charger|disc|cartridge|edition\s*game)\b/i.test(text) &&
+            (/\bconsoles?\b/i.test(text) || !/\bgames?\b/i.test(text))) {
+            return 'video_game_consoles';
+        }
+        if (/\b(video\s*games|pc\s*games|nintendo\s*switch\s*game|ps5\s*game|xbox\s*game)\b/i.test(text)) {
+            return 'video_games';
+        }
+        if (/\b(books|hardcover|paperback|isbn|kindle|textbook|novel|comic|manga)\b/i.test(text)) {
+            return 'books';
+        }
+        if (/\b(blu-ray|dvd|vinyl|music\s*cd|audio\s*cd|movies\s*&\s*tv)\b/i.test(text)) {
+            return 'music_dvd';
+        }
+        if (/\b(laptop|macbook|chromebook|desktop|monitor|pc\s*computer|tablet|ipad)\b/i.test(text)) {
+            return 'computers';
+        }
+        if (/\b(headphone|earbud|speaker|tv|camera|smartphone|iphone|galaxy|smartwatch|router|electronics|airpods)\b/i.test(text)) {
+            return 'electronics';
+        }
+        if (/\b(charger|cable|case|adapter|screen\s*protector|usb|mount|accessory)\b/i.test(text)) {
+            return 'electronics_acc';
+        }
+        if (/\b(clothing|shirt|hoodie|jacket|jeans|dress|pants|sweater|apparel|socks|leggings)\b/i.test(text)) {
+            return 'apparel';
+        }
+        if (/\b(shoes|sneakers|boots|sandals|handbag|purse|backpack|sunglasses|luggage)\b/i.test(text)) {
+            return 'shoes_bags';
+        }
+        if (/\b(beauty|skincare|shampoo|makeup|cosmetics|vitamin|supplement|health|personal\s*care|lotion|serum)\b/i.test(text)) {
+            return 'beauty_health';
+        }
+        if (/\b(baby|diaper|stroller|pacifier|infant|toddler|nursery)\b/i.test(text)) {
+            return 'baby';
+        }
+        if (/\b(grocery|gourmet|coffee|tea|snack|chocolate|food|protein\s*bar|beverage)\b/i.test(text)) {
+            return 'grocery';
+        }
+        if (/\b(pet|dog|cat|aquarium|leash|kibble|treats)\b/i.test(text)) {
+            return 'pet';
+        }
+        if (/\b(toys|board\s*game|puzzle|lego|action\s*figure|doll|plush)\b/i.test(text)) {
+            return 'toys';
+        }
+        if (/\b(sports|fitness|camping|hiking|golf|yoga|bike|cycling|outdoors|dumbbells)\b/i.test(text)) {
+            return 'sports';
+        }
+        if (/\b(office|printer\s*paper|pen|notebook|binder|desk\s*organizer)\b/i.test(text)) {
+            return 'office';
+        }
+        if (/\b(drill|wrench|saw|hardware|tools|home\s*improvement|faucet|light\s*fixture)\b/i.test(text)) {
+            return 'tools';
+        }
+        if (/\b(automotive|car\s*part|tire|motor\s*oil|motorcycle|dash\s*cam)\b/i.test(text)) {
+            return 'automotive';
+        }
+        if (/\b(jewelry|necklace|bracelet|earring|ring\s*gold|sterling\s*silver)\b/i.test(text)) {
+            return 'jewelry';
+        }
+        if (/\b(wristwatch|watch\s*band|chronograph|mechanical\s*watch)\b/i.test(text)) {
+            return 'watches';
+        }
+        if (/\b(air\s*fryer|blender|toaster|coffee\s*maker|mixer|cookware|kitchen|home\s*&\s*kitchen|vacuum|bedding)\b/i.test(text)) {
+            return 'home_kitchen';
+        }
+        return 'home_kitchen';
+    }
+
+    function scrapeAmazonRevCalcSpecs() {
+        let length = 10, width = 8, height = 4, dimUnit = 'in';
+        let weight = 1.5, weightUnit = 'lb';
+        let foundDims = false;
+        let foundWeight = false;
+
+        const detailContainers = document.querySelectorAll(
+            '#productDetails_techSpec_section_1 tr, #productDetails_techSpec_section_2 tr, #productDetails_detailBullets_sections1 tr, #detailBullets_feature_div li, #prodDetails tr'
+        );
+
+        for (const row of detailContainers) {
+            const text = (row.textContent || '').replace(/\s+/g, ' ').trim();
+            const lower = text.toLowerCase();
+
+            if (!foundDims && (lower.includes('package dimensions') || lower.includes('product dimensions') || lower.includes('item dimensions'))) {
+                const dimMatch = text.match(/([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*(inches|inch|in|cm|centimeters)?/i);
+                if (dimMatch) {
+                    length = parseFloat(dimMatch[1]) || length;
+                    width = parseFloat(dimMatch[2]) || width;
+                    height = parseFloat(dimMatch[3]) || height;
+                    const unitRaw = (dimMatch[4] || '').toLowerCase();
+                    dimUnit = unitRaw.startsWith('cm') || unitRaw.startsWith('cent') ? 'cm' : 'in';
+                    foundDims = true;
+                }
+            }
+
+            if (!foundWeight && (lower.includes('item weight') || lower.includes('package weight') || lower.includes('shipping weight'))) {
+                const wtMatch = text.match(/([0-9]+(?:\.[0-9]+)?)\s*(pounds|pound|lbs|lb|ounces|ounce|oz|kilograms|kilogram|kg|grams|gram|g)\b/i);
+                if (wtMatch) {
+                    const rawVal = parseFloat(wtMatch[1]);
+                    const rawUnit = wtMatch[2].toLowerCase();
+                    if (!isNaN(rawVal) && rawVal > 0) {
+                        if (rawUnit.startsWith('oz') || rawUnit.startsWith('ounc')) {
+                            weight = rawVal;
+                            weightUnit = 'oz';
+                        } else if (rawUnit.startsWith('kg') || rawUnit.startsWith('kilo')) {
+                            weight = rawVal;
+                            weightUnit = 'kg';
+                        } else if (rawUnit === 'g' || rawUnit.startsWith('gram')) {
+                            weight = rawVal / 1000;
+                            weightUnit = 'kg';
+                        } else {
+                            weight = rawVal;
+                            weightUnit = 'lb';
+                        }
+                        foundWeight = true;
+                    }
+                }
+            }
+
+            if (foundDims && foundWeight) break;
+        }
+
+        // Also handle "10 x 8 x 4 inches; 2.5 Pounds" combined format in Amazon bullets
+        if ((!foundDims || !foundWeight)) {
+            for (const row of detailContainers) {
+                const text = (row.textContent || '').replace(/\s+/g, ' ').trim();
+                if (!foundDims && /dimensions/i.test(text)) {
+                    const m = text.match(/([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*(inches|inch|in|cm)?/i);
+                    if (m) {
+                        length = parseFloat(m[1]) || length;
+                        width = parseFloat(m[2]) || width;
+                        height = parseFloat(m[3]) || height;
+                        dimUnit = (m[4] || '').toLowerCase().startsWith('cm') ? 'cm' : 'in';
+                        foundDims = true;
+                    }
+                }
+                if (!foundWeight && /;\s*([0-9]+(?:\.[0-9]+)?)\s*(pounds|lbs|lb|ounces|oz|kg)/i.test(text)) {
+                    const m = text.match(/;\s*([0-9]+(?:\.[0-9]+)?)\s*(pounds|lbs|lb|ounces|oz|kg)/i);
+                    if (m) {
+                        weight = parseFloat(m[1]) || weight;
+                        const u = m[2].toLowerCase();
+                        weightUnit = u.startsWith('oz') || u.startsWith('ounc') ? 'oz' : (u.startsWith('kg') ? 'kg' : 'lb');
+                        foundWeight = true;
+                    }
+                }
+            }
+        }
+
+        return { length, width, height, dimUnit, weight, weightUnit, foundDims, foundWeight };
+    }
+
     let proCache = true; // Fully unlocked by default for all users
     let storesCache = { ebay: true, amazon: true, etsy: true, walmart: true, poshmark: true, stripe: true };
     let sourcingCache = [];
@@ -962,6 +1338,8 @@
         }
 
         const category = detectCategory(title, categoryContext);
+        const amazonCategory = isAmazon ? detectAmazonRevCategory(title, categoryContext) : 'home_kitchen';
+        const amazonSpecs = isAmazon ? scrapeAmazonRevCalcSpecs() : null;
         return {
             platform,
             isProductPage: true,
@@ -970,6 +1348,8 @@
             price: price || 0,
             shipping: shipping || 0,
             category,
+            amazonCategory,
+            amazonSpecs,
             url: window.location.href
         };
     }
@@ -1038,6 +1418,15 @@
                             </div>
                         </div>
 
+                        ${isAmazonComSite() ? `
+                        <!-- Amazon Revenue Calculator Button (amazon.com only) -->
+                        <button type="button" id="sc-amazonRevBtn" class="seller-calc-amazon-rev-btn" title="Open Amazon FBA / FBM Revenue Calculator">
+                            <span>📊</span>
+                            <span>Amazon Revenue Calculator</span>
+                            <span class="seller-calc-amazon-rev-pill">FBA / FBM</span>
+                        </button>
+                        ` : ''}
+
                         <!-- Status Toast Message -->
                         <div id="sc-statusMsg" class="seller-calc-status" style="display: none;"></div>
 
@@ -1090,6 +1479,211 @@
                                 <span>📋 Scout List</span>
                                 <span class="seller-calc-count-pill" id="sc-sourcingBadge">${listCount}/50</span>
                             </button>
+                        </div>
+                    </div>
+
+                    <!-- Amazon Revenue Calculator View (FBA / FBM) -->
+                    <div id="seller-calc-view-amazon" style="display: none;">
+                        <div class="seller-calc-amz-header-bar">
+                            <div class="seller-calc-fulfillment-toggle" role="group" aria-label="Fulfillment Method">
+                                <button type="button" id="sc-amzModeFbaBtn" class="seller-calc-toggle-pill active-fba" title="Amazon Fulfillment (FBA)">FBA</button>
+                                <button type="button" id="sc-amzModeFbmBtn" class="seller-calc-toggle-pill" title="Your Fulfillment (FBM)">FBM</button>
+                            </div>
+                            <button type="button" id="sc-backFromAmazonBtn" class="seller-calc-header-btn">← Back</button>
+                        </div>
+
+                        <div class="seller-calc-amz-subtitle-row">
+                            <span class="seller-calc-amz-subtitle" id="sc-amzModeSubtitle">📦 Amazon Fulfillment (FBA)</span>
+                            <span class="seller-calc-amz-tier-badge" id="sc-amzSizeTierBadge">Large Standard</span>
+                        </div>
+
+                        <div class="seller-calc-field">
+                            <label>Amazon Product Category</label>
+                            <select id="sc-amzCategory" class="seller-calc-select">
+                                ${AMAZON_REV_CATEGORIES.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+                            </select>
+                        </div>
+
+                        <div class="seller-calc-grid-2">
+                            <div class="seller-calc-field">
+                                <label>Item Price ($)</label>
+                                <input type="number" id="sc-amzItemPrice" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                            </div>
+                            <div class="seller-calc-field" id="sc-amzShipChargeField" style="display: none;">
+                                <label>Shipping Charge ($)</label>
+                                <input type="number" id="sc-amzShipCharge" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                            </div>
+                            <div class="seller-calc-field" id="sc-amzCogsFbaWrap">
+                                <label>Cost of Product ($)</label>
+                                <input type="number" id="sc-amzCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                            </div>
+                        </div>
+
+                        <div class="seller-calc-grid-2" id="sc-amzFbmCogsSalesRow" style="display: none;">
+                            <div class="seller-calc-field">
+                                <label>Cost of Product ($)</label>
+                                <input type="number" id="sc-amzCostFbm" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                            </div>
+                            <div class="seller-calc-field">
+                                <label>Total Sales Price</label>
+                                <div id="sc-amzSalesPriceDisplay" class="seller-calc-input" style="background: #0f172a !important; color: #38bdf8 !important; font-weight: 700;">$0.00</div>
+                            </div>
+                        </div>
+
+                        <div id="sc-amzPackageSection">
+                            <div class="seller-calc-field">
+                                <label>Package Dimensions (L × W × H)</label>
+                                <div class="seller-calc-amz-dims-row">
+                                    <input type="number" id="sc-amzDimL" class="seller-calc-input" placeholder="L" min="0" step="0.1" inputmode="decimal" value="10">
+                                    <input type="number" id="sc-amzDimW" class="seller-calc-input" placeholder="W" min="0" step="0.1" inputmode="decimal" value="8">
+                                    <input type="number" id="sc-amzDimH" class="seller-calc-input" placeholder="H" min="0" step="0.1" inputmode="decimal" value="4">
+                                    <select id="sc-amzDimUnit" class="seller-calc-select">
+                                        <option value="in" selected>in</option>
+                                        <option value="cm">cm</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Unit Weight</label>
+                                    <div class="seller-calc-amz-weight-row">
+                                        <input type="number" id="sc-amzWeight" class="seller-calc-input" placeholder="1.5" min="0" step="0.01" inputmode="decimal" value="1.5">
+                                        <select id="sc-amzWeightUnit" class="seller-calc-select">
+                                            <option value="lb" selected>lb</option>
+                                            <option value="oz">oz</option>
+                                            <option value="kg">kg</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Est. Monthly Sales (Units)</label>
+                                    <input type="number" id="sc-amzEstSales" class="seller-calc-input" placeholder="1" min="1" step="1" inputmode="numeric" value="1">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Amazon Fees Breakdown Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-amz-card-header">
+                                <span>Amazon Fees</span>
+                                <span id="sc-amzTotalFees">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <span id="sc-amzReferralLabel">Referral Fee</span>
+                                <span id="sc-amzReferralFee">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <label class="seller-calc-amz-plan-toggle" title="Individual selling plan charges $0.99 per item">
+                                    <input type="checkbox" id="sc-amzIndividualPlan">
+                                    <span>Fixed Closing Fee (Individual $0.99)</span>
+                                </label>
+                                <span id="sc-amzFixedFee">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <span>Variable Closing Fee</span>
+                                <span id="sc-amzVarClosingFee">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row seller-calc-amz-row-muted">
+                                <span>Digital Services Fee</span>
+                                <span>$0.00</span>
+                            </div>
+                        </div>
+
+                        <!-- FBA Fulfillment, Storage & Inbound Card -->
+                        <div class="seller-calc-amz-card" id="sc-amzFbaCostsCard">
+                            <div class="seller-calc-amz-card-header">
+                                <span>Fulfillment, Storage & Inbound</span>
+                                <span id="sc-amzFbaOpsTotal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <span>FBA Fulfillment Fee <span class="seller-calc-amz-row-muted" id="sc-amzShipWeightHint"></span></span>
+                                <div class="seller-calc-amz-inline-input-wrap">
+                                    <button type="button" id="sc-amzResetFbaBtn" class="seller-calc-amz-auto-btn" style="display: none;" title="Reset to estimated FBA fee">Auto</button>
+                                    <input type="number" id="sc-amzFbaFeeInput" class="seller-calc-amz-mini-input" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                                </div>
+                            </div>
+
+                            <hr class="seller-calc-amz-divider">
+
+                            <div class="seller-calc-amz-row">
+                                <span>Monthly Storage Season</span>
+                                <span id="sc-amzStoragePerUnit">$0.00</span>
+                            </div>
+                            <div class="seller-calc-season-group">
+                                <button type="button" id="sc-amzSeasonOffPeak" class="seller-calc-season-btn active">Jan – Sep</button>
+                                <button type="button" id="sc-amzSeasonPeak" class="seller-calc-season-btn">Oct – Dec</button>
+                            </div>
+                            <div class="seller-calc-amz-row seller-calc-amz-row-muted" style="margin-bottom: 4px;">
+                                <span>Monthly storage / unit (<span id="sc-amzCuFtHint">0.00</span> cu ft)</span>
+                                <div class="seller-calc-amz-inline-input-wrap">
+                                    <button type="button" id="sc-amzResetStorageBtn" class="seller-calc-amz-auto-btn" style="display: none;" title="Reset to estimated storage">Auto</button>
+                                    <input type="number" id="sc-amzStorageInput" class="seller-calc-amz-mini-input" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                                </div>
+                            </div>
+                            <div class="seller-calc-amz-row seller-calc-amz-row-muted" style="margin-bottom: 4px;">
+                                <span>Avg. inventory units stored</span>
+                                <input type="number" id="sc-amzAvgInventory" class="seller-calc-amz-mini-input" min="1" step="1" inputmode="numeric" value="1">
+                            </div>
+
+                            <hr class="seller-calc-amz-divider">
+
+                            <div class="seller-calc-amz-row">
+                                <span>Inbounding / Placement Cost ($)</span>
+                                <input type="number" id="sc-amzInboundCost" class="seller-calc-amz-mini-input" min="0" step="0.01" inputmode="decimal" value="0.00">
+                            </div>
+                        </div>
+
+                        <!-- FBM Fulfillment & Storage Card -->
+                        <div class="seller-calc-amz-card" id="sc-amzFbmCostsCard" style="display: none;">
+                            <div class="seller-calc-amz-card-header">
+                                <span>Your Fulfillment (FBM) Costs</span>
+                                <span id="sc-amzFbmOpsTotal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row" style="margin-bottom: 4px;">
+                                <span>Shipping & Packaging Cost ($)</span>
+                                <input type="number" id="sc-amzFbmFulfillCost" class="seller-calc-amz-mini-input" min="0" step="0.01" inputmode="decimal" value="0.00">
+                            </div>
+                            <div class="seller-calc-amz-row" style="margin-bottom: 4px;">
+                                <span>Monthly Storage Cost / Unit ($)</span>
+                                <input type="number" id="sc-amzFbmStorageCost" class="seller-calc-amz-mini-input" min="0" step="0.01" inputmode="decimal" value="0.00">
+                            </div>
+                            <div class="seller-calc-amz-row seller-calc-amz-row-muted">
+                                <span>Est. Monthly Sales (Units)</span>
+                                <input type="number" id="sc-amzFbmEstSales" class="seller-calc-amz-mini-input" min="1" step="1" inputmode="numeric" value="1">
+                            </div>
+                        </div>
+
+                        <!-- Summary Metrics -->
+                        <div class="seller-calc-amz-summary-grid">
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Cost / Unit</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-amzCostPerUnit">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Net Profit</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-amzNetProfit">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Net Margin</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-amzNetMargin">0.0%</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label" id="sc-amzRoiOrTotalLabel">ROI</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-amzRoiVal">-</span>
+                            </div>
+                        </div>
+
+                        <!-- FBA vs FBM Quick Comparison -->
+                        <div class="seller-calc-amz-compare-bar">
+                            <div class="seller-calc-amz-compare-item" id="sc-amzCompareFbaBox">
+                                <span class="seller-calc-amz-row-muted">FBA Net Profit</span>
+                                <strong id="sc-amzCompareFbaVal">$0.00</strong>
+                            </div>
+                            <div class="seller-calc-amz-compare-item" id="sc-amzCompareFbmBox">
+                                <span class="seller-calc-amz-row-muted">FBM Net Profit</span>
+                                <strong id="sc-amzCompareFbmVal">$0.00</strong>
+                            </div>
                         </div>
                     </div>
 
@@ -1172,6 +1766,7 @@
             `;
 
             const viewMain = container.querySelector('#seller-calc-view-main');
+            const viewAmazon = container.querySelector('#seller-calc-view-amazon');
             const viewSourcing = container.querySelector('#seller-calc-view-sourcing');
             const viewSettings = container.querySelector('#seller-calc-view-settings');
             const viewSupport = container.querySelector('#seller-calc-view-support');
@@ -1419,11 +2014,335 @@
             // Navigation
             function showView(target) {
                 currentActiveView = target;
-                [viewMain, viewSourcing, viewSettings, viewSupport].forEach(v => {
+                [viewMain, viewAmazon, viewSourcing, viewSettings, viewSupport].forEach(v => {
                     if (v) v.style.display = v === target ? 'block' : 'none';
                 });
                 updateRatingBanner();
             }
+
+            // Amazon Revenue Calculator State & Logic
+            let amzMode = 'fba'; // 'fba' | 'fbm'
+            let amzSeason = 'jan_sep'; // 'jan_sep' | 'oct_dec'
+            let manualFbaFee = null;
+            let manualStoragePerUnit = null;
+
+            const amzModeFbaBtn = container.querySelector('#sc-amzModeFbaBtn');
+            const amzModeFbmBtn = container.querySelector('#sc-amzModeFbmBtn');
+            const amzModeSubtitle = container.querySelector('#sc-amzModeSubtitle');
+            const amzSizeTierBadge = container.querySelector('#sc-amzSizeTierBadge');
+            const amzCategorySel = container.querySelector('#sc-amzCategory');
+            const amzItemPriceInp = container.querySelector('#sc-amzItemPrice');
+            const amzShipChargeField = container.querySelector('#sc-amzShipChargeField');
+            const amzShipChargeInp = container.querySelector('#sc-amzShipCharge');
+            const amzCogsFbaWrap = container.querySelector('#sc-amzCogsFbaWrap');
+            const amzCostInp = container.querySelector('#sc-amzCost');
+            const amzFbmCogsSalesRow = container.querySelector('#sc-amzFbmCogsSalesRow');
+            const amzCostFbmInp = container.querySelector('#sc-amzCostFbm');
+            const amzSalesPriceDisplay = container.querySelector('#sc-amzSalesPriceDisplay');
+            const amzPackageSection = container.querySelector('#sc-amzPackageSection');
+            const amzDimLInp = container.querySelector('#sc-amzDimL');
+            const amzDimWInp = container.querySelector('#sc-amzDimW');
+            const amzDimHInp = container.querySelector('#sc-amzDimH');
+            const amzDimUnitSel = container.querySelector('#sc-amzDimUnit');
+            const amzWeightInp = container.querySelector('#sc-amzWeight');
+            const amzWeightUnitSel = container.querySelector('#sc-amzWeightUnit');
+            const amzEstSalesInp = container.querySelector('#sc-amzEstSales');
+            const amzIndividualPlanChk = container.querySelector('#sc-amzIndividualPlan');
+            const amzFbaCostsCard = container.querySelector('#sc-amzFbaCostsCard');
+            const amzFbmCostsCard = container.querySelector('#sc-amzFbmCostsCard');
+            const amzFbaFeeInp = container.querySelector('#sc-amzFbaFeeInput');
+            const amzResetFbaBtn = container.querySelector('#sc-amzResetFbaBtn');
+            const amzSeasonOffPeakBtn = container.querySelector('#sc-amzSeasonOffPeak');
+            const amzSeasonPeakBtn = container.querySelector('#sc-amzSeasonPeak');
+            const amzStorageInp = container.querySelector('#sc-amzStorageInput');
+            const amzResetStorageBtn = container.querySelector('#sc-amzResetStorageBtn');
+            const amzAvgInventoryInp = container.querySelector('#sc-amzAvgInventory');
+            const amzInboundCostInp = container.querySelector('#sc-amzInboundCost');
+            const amzFbmFulfillInp = container.querySelector('#sc-amzFbmFulfillCost');
+            const amzFbmStorageInp = container.querySelector('#sc-amzFbmStorageCost');
+            const amzFbmEstSalesInp = container.querySelector('#sc-amzFbmEstSales');
+
+            [
+                amzItemPriceInp, amzShipChargeInp, amzCostInp, amzCostFbmInp,
+                amzDimLInp, amzDimWInp, amzDimHInp, amzWeightInp, amzEstSalesInp,
+                amzFbaFeeInp, amzStorageInp, amzAvgInventoryInp, amzInboundCostInp,
+                amzFbmFulfillInp, amzFbmStorageInp, amzFbmEstSalesInp
+            ].forEach(inp => {
+                if (inp) restrictToPositiveNumbers(inp);
+            });
+
+            function formatAmzMoney(val) {
+                const n = Number(val) || 0;
+                return n < 0 ? `-$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`;
+            }
+
+            function setAmzFulfillmentMode(mode) {
+                amzMode = mode === 'fbm' ? 'fbm' : 'fba';
+                const isFba = amzMode === 'fba';
+
+                if (amzModeFbaBtn) amzModeFbaBtn.className = `seller-calc-toggle-pill ${isFba ? 'active-fba' : ''}`;
+                if (amzModeFbmBtn) amzModeFbmBtn.className = `seller-calc-toggle-pill ${!isFba ? 'active-fbm' : ''}`;
+                if (amzModeSubtitle) {
+                    amzModeSubtitle.textContent = isFba ? '📦 Amazon Fulfillment (FBA)' : '🚚 Your Fulfillment (FBM)';
+                    amzModeSubtitle.style.color = isFba ? '#fb923c' : '#38bdf8';
+                }
+                if (amzSizeTierBadge) amzSizeTierBadge.style.display = isFba ? 'inline-block' : 'none';
+                if (amzShipChargeField) amzShipChargeField.style.display = isFba ? 'none' : 'block';
+                if (amzCogsFbaWrap) amzCogsFbaWrap.style.display = isFba ? 'block' : 'none';
+                if (amzFbmCogsSalesRow) amzFbmCogsSalesRow.style.display = isFba ? 'none' : 'grid';
+                if (amzPackageSection) amzPackageSection.style.display = isFba ? 'block' : 'none';
+                if (amzFbaCostsCard) amzFbaCostsCard.style.display = isFba ? 'block' : 'none';
+                if (amzFbmCostsCard) amzFbmCostsCard.style.display = isFba ? 'none' : 'block';
+
+                calculateAmazonRev();
+            }
+
+            function calculateAmazonRev() {
+                if (!viewAmazon) return;
+
+                const catId = amzCategorySel ? amzCategorySel.value : 'home_kitchen';
+                const itemPrice = Math.max(0, parseFloat(amzItemPriceInp.value) || 0);
+                const shipCharge = Math.max(0, parseFloat(amzShipChargeInp.value) || 0);
+                const cogs = Math.max(0, parseFloat(amzMode === 'fba' ? amzCostInp.value : amzCostFbmInp.value) || 0);
+                const fixedFee = (amzIndividualPlanChk && amzIndividualPlanChk.checked && itemPrice > 0) ? 0.99 : 0;
+
+                // Dimensions & Weight normalized to inches / lb
+                const dimFactor = (amzDimUnitSel && amzDimUnitSel.value === 'cm') ? (1 / 2.54) : 1;
+                const lenIn = (Math.max(0.1, parseFloat(amzDimLInp.value) || 10)) * dimFactor;
+                const widIn = (Math.max(0.1, parseFloat(amzDimWInp.value) || 8)) * dimFactor;
+                const hgtIn = (Math.max(0.1, parseFloat(amzDimHInp.value) || 4)) * dimFactor;
+
+                const rawWt = Math.max(0.05, parseFloat(amzWeightInp.value) || 1.5);
+                const wtUnit = amzWeightUnitSel ? amzWeightUnitSel.value : 'lb';
+                const weightLb = wtUnit === 'oz' ? (rawWt / 16) : (wtUnit === 'kg' ? (rawWt * 2.20462) : rawWt);
+
+                const sizeInfo = classifyAmazonSizeTier(lenIn, widIn, hgtIn, weightLb);
+                if (amzSizeTierBadge) amzSizeTierBadge.textContent = sizeInfo.tierLabel;
+                const shipWtHint = container.querySelector('#sc-amzShipWeightHint');
+                if (shipWtHint) shipWtHint.textContent = `(${sizeInfo.shippingWeightLb.toFixed(2)} lb)`;
+                const cuFtHint = container.querySelector('#sc-amzCuFtHint');
+                if (cuFtHint) cuFtHint.textContent = sizeInfo.cubicFeet.toFixed(2);
+
+                // FBA Math
+                const fbaRef = calculateAmazonReferralFee(itemPrice, catId);
+                const fbaAmazonFees = fbaRef.referralFee + (itemPrice > 0 ? fixedFee + fbaRef.vcf : 0);
+
+                const autoFbaFee = itemPrice > 0 ? estimateAmazonFbaFee(sizeInfo, itemPrice, amzSeason) : 0;
+                const fbaFulfillFee = manualFbaFee !== null ? manualFbaFee : autoFbaFee;
+                if (manualFbaFee === null && amzFbaFeeInp && document.activeElement !== amzFbaFeeInp) {
+                    amzFbaFeeInp.value = autoFbaFee > 0 ? autoFbaFee.toFixed(2) : '0.00';
+                }
+                if (amzResetFbaBtn) amzResetFbaBtn.style.display = manualFbaFee !== null ? 'inline-block' : 'none';
+
+                const autoMonthlyStorage = estimateAmazonStorageCost(sizeInfo, amzSeason);
+                const monthlyStoragePerUnit = manualStoragePerUnit !== null ? manualStoragePerUnit : autoMonthlyStorage;
+                if (manualStoragePerUnit === null && amzStorageInp && document.activeElement !== amzStorageInp) {
+                    amzStorageInp.value = autoMonthlyStorage.toFixed(2);
+                }
+                if (amzResetStorageBtn) amzResetStorageBtn.style.display = manualStoragePerUnit !== null ? 'inline-block' : 'none';
+
+                const avgInv = Math.max(1, parseFloat(amzAvgInventoryInp.value) || 1);
+                const estFbaSales = Math.max(1, parseFloat(amzEstSalesInp.value) || 1);
+                const fbaStoragePerUnitSold = monthlyStoragePerUnit * (avgInv / estFbaSales);
+                const fbaInbound = Math.max(0, parseFloat(amzInboundCostInp.value) || 0);
+                const fbaOpsTotal = fbaFulfillFee + fbaStoragePerUnitSold + fbaInbound;
+                const fbaTotalCostPerUnit = cogs + fbaAmazonFees + fbaOpsTotal;
+                const fbaNetProfit = itemPrice - fbaTotalCostPerUnit;
+                const fbaNetMargin = itemPrice > 0 ? (fbaNetProfit / itemPrice) * 100 : 0;
+                const fbaRoi = cogs > 0 ? (fbaNetProfit / cogs) * 100 : null;
+
+                // FBM Math
+                const fbmSalesPrice = itemPrice + shipCharge;
+                if (amzSalesPriceDisplay) amzSalesPriceDisplay.textContent = formatAmzMoney(fbmSalesPrice);
+                const fbmRef = calculateAmazonReferralFee(fbmSalesPrice, catId);
+                const fbmAmazonFees = fbmRef.referralFee + (fbmSalesPrice > 0 ? fixedFee + fbmRef.vcf : 0);
+                const fbmFulfill = Math.max(0, parseFloat(amzFbmFulfillInp.value) || 0);
+                const fbmStorage = Math.max(0, parseFloat(amzFbmStorageInp.value) || 0);
+                const estFbmSales = Math.max(1, parseFloat(amzFbmEstSalesInp.value) || 1);
+                const fbmOpsTotal = fbmFulfill + fbmStorage;
+                const fbmTotalCostPerUnit = cogs + fbmAmazonFees + fbmOpsTotal;
+                const fbmNetProfit = fbmSalesPrice - fbmTotalCostPerUnit;
+                const fbmNetMargin = fbmSalesPrice > 0 ? (fbmNetProfit / fbmSalesPrice) * 100 : 0;
+                const fbmRoi = cogs > 0 ? (fbmNetProfit / cogs) * 100 : null;
+
+                // Display Active Mode Values
+                const isFba = amzMode === 'fba';
+                const activeRef = isFba ? fbaRef : fbmRef;
+                const activeAmazonFees = isFba ? fbaAmazonFees : fbmAmazonFees;
+                const activeCostPerUnit = isFba ? fbaTotalCostPerUnit : fbmTotalCostPerUnit;
+                const activeProfit = isFba ? fbaNetProfit : fbmNetProfit;
+                const activeMargin = isFba ? fbaNetMargin : fbmNetMargin;
+                const activeRoi = isFba ? fbaRoi : fbmRoi;
+                const activeSalesUnits = isFba ? estFbaSales : estFbmSales;
+                const activeRevenue = isFba ? itemPrice : fbmSalesPrice;
+
+                const refLabelEl = container.querySelector('#sc-amzReferralLabel');
+                if (refLabelEl) {
+                    const pctStr = activeRevenue > 0 ? `${activeRef.effectiveRatePct.toFixed(1)}%` : '';
+                    refLabelEl.textContent = pctStr ? `Referral Fee (${pctStr})` : 'Referral Fee';
+                }
+                container.querySelector('#sc-amzReferralFee').textContent = formatAmzMoney(activeRef.referralFee);
+                container.querySelector('#sc-amzFixedFee').textContent = formatAmzMoney(activeRevenue > 0 ? fixedFee : 0);
+                container.querySelector('#sc-amzVarClosingFee').textContent = formatAmzMoney(activeRevenue > 0 ? activeRef.vcf : 0);
+                container.querySelector('#sc-amzTotalFees').textContent = formatAmzMoney(activeAmazonFees);
+
+                if (isFba) {
+                    container.querySelector('#sc-amzStoragePerUnit').textContent = `${formatAmzMoney(fbaStoragePerUnitSold)} / sold`;
+                    container.querySelector('#sc-amzFbaOpsTotal').textContent = formatAmzMoney(fbaOpsTotal);
+                } else {
+                    container.querySelector('#sc-amzFbmOpsTotal').textContent = formatAmzMoney(fbmOpsTotal);
+                }
+
+                container.querySelector('#sc-amzCostPerUnit').textContent = formatAmzMoney(activeCostPerUnit);
+                const profitEl = container.querySelector('#sc-amzNetProfit');
+                profitEl.textContent = formatAmzMoney(activeProfit);
+                profitEl.style.color = activeProfit < 0 ? '#ef4444' : (activeProfit > 0 ? '#4ade80' : '#f8fafc');
+
+                const marginEl = container.querySelector('#sc-amzNetMargin');
+                marginEl.textContent = `${activeMargin.toFixed(1)}%`;
+                marginEl.style.color = activeMargin < 0 ? '#ef4444' : (activeMargin > 0 ? '#4ade80' : '#f8fafc');
+
+                const roiLabelEl = container.querySelector('#sc-amzRoiOrTotalLabel');
+                const roiValEl = container.querySelector('#sc-amzRoiVal');
+                if (activeSalesUnits > 1) {
+                    roiLabelEl.textContent = `Est. (${activeSalesUnits}u)`;
+                    const totalProf = activeProfit * activeSalesUnits;
+                    roiValEl.textContent = formatAmzMoney(totalProf);
+                    roiValEl.style.color = totalProf < 0 ? '#ef4444' : '#4ade80';
+                } else {
+                    roiLabelEl.textContent = 'ROI';
+                    roiValEl.textContent = activeRoi !== null ? `${activeRoi.toFixed(0)}%` : '-';
+                    roiValEl.style.color = activeRoi !== null ? (activeRoi < 0 ? '#ef4444' : '#4ade80') : '#94a3b8';
+                }
+
+                // Comparison Strip
+                const cmpFbaVal = container.querySelector('#sc-amzCompareFbaVal');
+                const cmpFbmVal = container.querySelector('#sc-amzCompareFbmVal');
+                const cmpFbaBox = container.querySelector('#sc-amzCompareFbaBox');
+                const cmpFbmBox = container.querySelector('#sc-amzCompareFbmBox');
+
+                cmpFbaVal.textContent = `${formatAmzMoney(fbaNetProfit)} (${fbaNetMargin.toFixed(1)}%)`;
+                cmpFbaVal.style.color = fbaNetProfit < 0 ? '#ef4444' : (fbaNetProfit > 0 ? '#4ade80' : '#f8fafc');
+                cmpFbmVal.textContent = `${formatAmzMoney(fbmNetProfit)} (${fbmNetMargin.toFixed(1)}%)`;
+                cmpFbmVal.style.color = fbmNetProfit < 0 ? '#ef4444' : (fbmNetProfit > 0 ? '#4ade80' : '#f8fafc');
+
+                if (activeRevenue > 0) {
+                    cmpFbaBox.classList.toggle('winner', fbaNetProfit >= fbmNetProfit);
+                    cmpFbmBox.classList.toggle('winner', fbmNetProfit > fbaNetProfit);
+                } else {
+                    cmpFbaBox.classList.remove('winner');
+                    cmpFbmBox.classList.remove('winner');
+                }
+            }
+
+            const amazonRevBtn = container.querySelector('#sc-amazonRevBtn');
+            if (amazonRevBtn) {
+                amazonRevBtn.addEventListener('click', () => {
+                    const fresh = scrapeCurrentListing();
+                    if (fresh && fresh.isProductPage) {
+                        currentData = { ...currentData, ...fresh };
+                    }
+                    const currentSell = parseFloat(sellPriceInp.value) || currentData.price || 0;
+                    const currentCost = parseFloat(costInp.value) || 0;
+                    if (amzItemPriceInp) amzItemPriceInp.value = currentSell > 0 ? currentSell.toFixed(2) : '';
+                    if (amzCostInp) amzCostInp.value = currentCost > 0 ? currentCost.toFixed(2) : '';
+                    if (amzCostFbmInp) amzCostFbmInp.value = currentCost > 0 ? currentCost.toFixed(2) : '';
+
+                    if (amzCategorySel && currentData.amazonCategory) {
+                        amzCategorySel.value = currentData.amazonCategory;
+                    }
+                    if (currentData.amazonSpecs) {
+                        const sp = currentData.amazonSpecs;
+                        if (amzDimLInp) amzDimLInp.value = sp.length;
+                        if (amzDimWInp) amzDimWInp.value = sp.width;
+                        if (amzDimHInp) amzDimHInp.value = sp.height;
+                        if (amzDimUnitSel) amzDimUnitSel.value = sp.dimUnit || 'in';
+                        if (amzWeightInp) amzWeightInp.value = sp.weight;
+                        if (amzWeightUnitSel) amzWeightUnitSel.value = sp.weightUnit || 'lb';
+                    }
+                    manualFbaFee = null;
+                    manualStoragePerUnit = null;
+                    showView(viewAmazon);
+                    setAmzFulfillmentMode(amzMode);
+                });
+            }
+
+            const backFromAmazonBtn = container.querySelector('#sc-backFromAmazonBtn');
+            if (backFromAmazonBtn) {
+                backFromAmazonBtn.addEventListener('click', () => {
+                    returnToMainView();
+                });
+            }
+
+            if (amzModeFbaBtn) amzModeFbaBtn.addEventListener('click', () => setAmzFulfillmentMode('fba'));
+            if (amzModeFbmBtn) amzModeFbmBtn.addEventListener('click', () => setAmzFulfillmentMode('fbm'));
+
+            if (amzSeasonOffPeakBtn) {
+                amzSeasonOffPeakBtn.addEventListener('click', () => {
+                    amzSeason = 'jan_sep';
+                    amzSeasonOffPeakBtn.classList.add('active');
+                    if (amzSeasonPeakBtn) amzSeasonPeakBtn.classList.remove('active');
+                    calculateAmazonRev();
+                });
+            }
+            if (amzSeasonPeakBtn) {
+                amzSeasonPeakBtn.addEventListener('click', () => {
+                    amzSeason = 'oct_dec';
+                    amzSeasonPeakBtn.classList.add('active');
+                    if (amzSeasonOffPeakBtn) amzSeasonOffPeakBtn.classList.remove('active');
+                    calculateAmazonRev();
+                });
+            }
+
+            if (amzCostInp) {
+                amzCostInp.addEventListener('input', () => {
+                    if (amzCostFbmInp) amzCostFbmInp.value = amzCostInp.value;
+                    calculateAmazonRev();
+                });
+            }
+            if (amzCostFbmInp) {
+                amzCostFbmInp.addEventListener('input', () => {
+                    if (amzCostInp) amzCostInp.value = amzCostFbmInp.value;
+                    calculateAmazonRev();
+                });
+            }
+            if (amzFbaFeeInp) {
+                amzFbaFeeInp.addEventListener('input', () => {
+                    const parsed = parseFloat(amzFbaFeeInp.value);
+                    manualFbaFee = isNaN(parsed) ? 0 : Math.max(0, parsed);
+                    calculateAmazonRev();
+                });
+            }
+            if (amzResetFbaBtn) {
+                amzResetFbaBtn.addEventListener('click', () => {
+                    manualFbaFee = null;
+                    calculateAmazonRev();
+                });
+            }
+            if (amzStorageInp) {
+                amzStorageInp.addEventListener('input', () => {
+                    const parsed = parseFloat(amzStorageInp.value);
+                    manualStoragePerUnit = isNaN(parsed) ? 0 : Math.max(0, parsed);
+                    calculateAmazonRev();
+                });
+            }
+            if (amzResetStorageBtn) {
+                amzResetStorageBtn.addEventListener('click', () => {
+                    manualStoragePerUnit = null;
+                    calculateAmazonRev();
+                });
+            }
+
+            [
+                amzCategorySel, amzItemPriceInp, amzShipChargeInp,
+                amzDimLInp, amzDimWInp, amzDimHInp, amzDimUnitSel,
+                amzWeightInp, amzWeightUnitSel, amzEstSalesInp,
+                amzIndividualPlanChk, amzAvgInventoryInp, amzInboundCostInp,
+                amzFbmFulfillInp, amzFbmStorageInp, amzFbmEstSalesInp
+            ].forEach(el => {
+                if (!el) return;
+                el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', calculateAmazonRev);
+            });
 
             const openSourcingView = () => {
                 showView(viewSourcing);
@@ -1822,6 +2741,8 @@
                 if (newData.platform) currentData.platform = newData.platform;
                 if (newData.url) currentData.url = newData.url;
                 if (newData.category) selectedCategory = newData.category;
+                if (newData.amazonCategory) currentData.amazonCategory = newData.amazonCategory;
+                if (newData.amazonSpecs) currentData.amazonSpecs = newData.amazonSpecs;
 
                 if (!isWindowExpanded) {
                     const badgeSpan = container.querySelector('#sc-floatingBadgeBtn span');
@@ -1831,6 +2752,10 @@
                         badgeSpan.textContent = displayPrice ? `Seller Calculator (${displayPrice})` : `Seller Calculator`;
                     }
                 } else {
+                    const amazonRevBtn = container.querySelector('#sc-amazonRevBtn');
+                    if (amazonRevBtn) {
+                        amazonRevBtn.style.display = isAmazonComSite() ? 'flex' : 'none';
+                    }
                     const banner = container.querySelector('#sc-rateBanner');
                     const vMain = container.querySelector('#seller-calc-view-main');
                     const vSourcing = container.querySelector('#seller-calc-view-sourcing');
