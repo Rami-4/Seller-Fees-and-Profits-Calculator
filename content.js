@@ -1898,6 +1898,7 @@
                             <span>📊</span>
                             <span>Amazon Revenue Calculator</span>
                             <span class="seller-calc-amazon-rev-pill">FBA / FBM</span>
+                            <span class="seller-calc-new-badge">New</span>
                         </button>
                         ` : ''}
 
@@ -1907,6 +1908,7 @@
                             <span>🏷️</span>
                             <span>eBay Fee & Profit Calculator</span>
                             <span class="seller-calc-ebay-rev-pill">eBay Fees</span>
+                            <span class="seller-calc-new-badge">New</span>
                         </button>
                         ` : ''}
 
@@ -1916,6 +1918,7 @@
                             <span>👗</span>
                             <span>Poshmark Fee & Profit Calculator</span>
                             <span class="seller-calc-posh-rev-pill">20% / $2.95</span>
+                            <span class="seller-calc-new-badge">New</span>
                         </button>
                         ` : ''}
 
@@ -1925,6 +1928,7 @@
                             <span>✴️</span>
                             <span>Walmart Revenue Calculator</span>
                             <span class="seller-calc-walmart-rev-pill">WFS / FBM</span>
+                            <span class="seller-calc-new-badge">New</span>
                         </button>
                         ` : ''}
 
@@ -1934,6 +1938,7 @@
                             <span>🧶</span>
                             <span>Etsy Revenue Calculator</span>
                             <span class="seller-calc-etsy-rev-pill">Etsy + Ads</span>
+                            <span class="seller-calc-new-badge">New</span>
                         </button>
                         ` : ''}
 
