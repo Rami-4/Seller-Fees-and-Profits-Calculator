@@ -67,6 +67,474 @@
         return host === 'amazon.com' || host.endsWith('.amazon.com');
     }
 
+    function isEbayComSite() {
+        const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+        return host === 'ebay.com' || host.endsWith('.ebay.com');
+    }
+
+    function isPoshmarkSite() {
+        const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+        return host === 'poshmark.com' || host.endsWith('.poshmark.com') || host === 'poshmark.ca' || host.endsWith('.poshmark.ca');
+    }
+
+    // Poshmark Fee & Profit Calculator Configuration & Engine (2025/2026 US & CA Rates)
+    const POSHMARK_REGIONS = {
+        posh_us: {
+            name: 'Poshmark US (.com)',
+            badge: 'Poshmark US',
+            symbol: '$',
+            flatThreshold: 15,
+            flatFee: 2.95,
+            rate: 0.20,
+            stdShip: 6.49,
+            otlShipDiscount: 1.50
+        },
+        posh_ca: {
+            name: 'Poshmark CA (.ca)',
+            badge: 'Poshmark CA',
+            symbol: 'CA$',
+            flatThreshold: 20,
+            flatFee: 3.95,
+            rate: 0.20,
+            stdShip: 13.49,
+            otlShipDiscount: 3.50
+        }
+    };
+
+    function calculatePoshmarkRevFees(params) {
+        const region = POSHMARK_REGIONS[params.regionId] || POSHMARK_REGIONS.posh_us;
+        const salePrice = Math.max(0, Number(params.salePrice) || 0);
+        const cogs = Math.max(0, Number(params.cogs) || 0);
+        const otherCost = Math.max(0, Number(params.otherCost) || 0);
+        const taxRatePct = Math.max(0, Number(params.taxRatePct) || 0);
+        const shipDiscount = Math.max(0, Number(params.shipDiscount) || 0);
+        const overweightFee = Math.max(0, Number(params.overweightFee) || 0);
+        const promotedSpend = Math.max(0, Number(params.promotedSpend) || 0);
+
+        const poshmarkFee = salePrice > 0
+            ? (salePrice < region.flatThreshold ? region.flatFee : salePrice * region.rate)
+            : region.flatFee;
+
+        const taxAmount = salePrice * (taxRatePct / 100);
+        const effectivePoshFee = salePrice > 0 ? poshmarkFee : 0;
+        const totalCostsAndFees = cogs + otherCost + taxAmount + effectivePoshFee + shipDiscount + overweightFee + promotedSpend;
+        const netProfit = salePrice - totalCostsAndFees;
+        const profitMarginPct = salePrice > 0 ? (netProfit / salePrice) * 100 : 0;
+        const roiPct = cogs > 0 ? (netProfit / cogs) * 100 : null;
+
+        // Break-even Sale Price across flat-fee (< threshold) and 20% (>= threshold) tiers
+        const fixedExpenses = cogs + otherCost + shipDiscount + overweightFee + promotedSpend;
+        const taxDec = taxRatePct / 100;
+        let breakEvenPrice = 0;
+        const denomLow = 1 - taxDec;
+        const denomHigh = 1 - region.rate - taxDec;
+        if (denomLow > 0) {
+            const beLow = (fixedExpenses + region.flatFee) / denomLow;
+            if (beLow < region.flatThreshold) {
+                breakEvenPrice = beLow;
+            } else if (denomHigh > 0) {
+                breakEvenPrice = Math.max(region.flatThreshold, fixedExpenses / denomHigh);
+            }
+        }
+
+        return {
+            region,
+            symbol: region.symbol,
+            salePrice,
+            cogs,
+            otherCost,
+            taxAmount,
+            poshmarkFee,
+            effectivePoshFee,
+            shipDiscount,
+            overweightFee,
+            promotedSpend,
+            netProfit,
+            profitMarginPct,
+            roiPct,
+            breakEvenPrice
+        };
+    }
+
+    function isWalmartSite() {
+        const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+        return host === 'walmart.com' || host.endsWith('.walmart.com');
+    }
+
+    // Walmart Marketplace 2026 Referral & WFS Fee Schedule
+    const WALMART_REV_CATEGORIES = [
+        { id: 'home_kitchen', name: 'Home, Kitchen, Decor & Garden (15%)', type: 'flat', rate: 0.15 },
+        { id: 'apparel', name: 'Apparel & Accessories (5% / 10% / 15%)', type: 'apparel_tiered', isApparel: true },
+        { id: 'electronics', name: 'Consumer Electronics (8%)', type: 'flat', rate: 0.08 },
+        { id: 'computers', name: 'Personal Computers (6%)', type: 'flat', rate: 0.06 },
+        { id: 'camera', name: 'Camera & Photo (8%)', type: 'flat', rate: 0.08 },
+        { id: 'electronics_acc', name: 'Electronics Accessories (15% / 8%)', type: 'split', lowRate: 0.15, highRate: 0.08, threshold: 100 },
+        { id: 'baby', name: 'Baby Products (8% / 15%)', type: 'split', lowRate: 0.08, highRate: 0.15, threshold: 10 },
+        { id: 'beauty_health', name: 'Beauty, Health & Personal Care (8% / 15%)', type: 'split', lowRate: 0.08, highRate: 0.15, threshold: 10 },
+        { id: 'grocery', name: 'Grocery & Food (8% / 15%)', type: 'split', lowRate: 0.08, highRate: 0.15, threshold: 15 },
+        { id: 'toys', name: 'Toys & Games (15%)', type: 'flat', rate: 0.15 },
+        { id: 'sports', name: 'Sports & Outdoors (15%)', type: 'flat', rate: 0.15 },
+        { id: 'automotive', name: 'Automotive & Powersports (12%)', type: 'flat', rate: 0.12 },
+        { id: 'books_media', name: 'Books, Music & Media (15%)', type: 'flat', rate: 0.15 },
+        { id: 'jewelry', name: 'Jewelry & Precious Metals (20% / 5%)', type: 'split', lowRate: 0.20, highRate: 0.05, threshold: 250 },
+        { id: 'watches', name: 'Watches (15%)', type: 'flat', rate: 0.15 },
+        { id: 'pet', name: 'Pet Supplies (15%)', type: 'flat', rate: 0.15 },
+        { id: 'office', name: 'Office Products (15%)', type: 'flat', rate: 0.15 },
+        { id: 'industrial', name: 'Industrial & Scientific (12%)', type: 'flat', rate: 0.12 },
+        { id: 'video_game_consoles', name: 'Video Game Consoles (8%)', type: 'flat', rate: 0.08 },
+        { id: 'video_games', name: 'Video Games & Software (15%)', type: 'flat', rate: 0.15 },
+        { id: 'other', name: 'Everything Else (15%)', type: 'flat', rate: 0.15 }
+    ];
+
+    function getWalmartRevCategory(catId) {
+        return WALMART_REV_CATEGORIES.find(c => c.id === catId) || WALMART_REV_CATEGORIES[0];
+    }
+
+    function calculateWalmartReferralFee(totalSalesPrice, catId) {
+        if (!totalSalesPrice || totalSalesPrice <= 0) return { referralFee: 0, effectiveRatePct: 0 };
+        const cat = getWalmartRevCategory(catId);
+        let fee = 0;
+        if (cat.type === 'flat') {
+            fee = totalSalesPrice * cat.rate;
+        } else if (cat.type === 'apparel_tiered') {
+            if (totalSalesPrice <= 15) fee = totalSalesPrice * 0.05;
+            else if (totalSalesPrice <= 20) fee = totalSalesPrice * 0.10;
+            else fee = totalSalesPrice * 0.15;
+        } else if (cat.type === 'split') {
+            const thresh = cat.threshold || 10;
+            fee = totalSalesPrice <= thresh
+                ? totalSalesPrice * cat.lowRate
+                : (thresh * cat.lowRate) + ((totalSalesPrice - thresh) * cat.highRate);
+        }
+        fee = Math.round(fee * 100) / 100;
+        return {
+            referralFee: fee,
+            effectiveRatePct: (fee / totalSalesPrice) * 100
+        };
+    }
+
+    function classifyWalmartWfsSizeAndWeight(lengthIn, widthIn, heightIn, weightLb) {
+        const l = Math.max(0.1, Number(lengthIn) || 0);
+        const w = Math.max(0.1, Number(widthIn) || 0);
+        const h = Math.max(0.1, Number(heightIn) || 0);
+        const unitWt = Math.max(0.05, Number(weightLb) || 0);
+
+        const sorted = [l, w, h].sort((a, b) => b - a);
+        const longest = sorted[0];
+        const median = sorted[1];
+        const shortest = sorted[2];
+        const girthPlusLength = longest + 2 * (median + shortest);
+        const cubicFeet = (l * w * h) / 1728;
+        const dimWeightLb = (l * w * h) / 139;
+
+        // Walmart WFS rule: items under 1 lb skip dimensional weight; add 0.25 lb packaging and round up
+        const baseWeight = unitWt < 1 ? unitWt : Math.max(unitWt, dimWeightLb);
+        const shippingWeightLb = Math.max(1, Math.ceil(baseWeight + 0.25));
+
+        let sizeTier = 'Standard';
+        let oversizeSurcharge = 0;
+        if (longest > 48 || shippingWeightLb > 50 || girthPlusLength > 130) {
+            sizeTier = 'Oversize 2';
+            oversizeSurcharge = 20.00;
+        } else if (longest > 25 || median > 18 || shortest > 14 || shippingWeightLb > 20) {
+            sizeTier = 'Oversize 1';
+            oversizeSurcharge = 3.00;
+        }
+
+        return {
+            sizeTier,
+            oversizeSurcharge,
+            shippingWeightLb,
+            cubicFeet
+        };
+    }
+
+    function estimateWalmartWfsFee(wfsInfo, sellingPrice, options) {
+        const wt = wfsInfo.shippingWeightLb;
+        let base = 0;
+        if (wt <= 1) base = 3.45;
+        else if (wt === 2) base = 4.95;
+        else if (wt === 3) base = 5.45;
+        else base = 5.75 + ((wt - 4) * 0.40);
+
+        const price = Number(sellingPrice) || 0;
+        const lowPriceSurcharge = (price > 0 && price < 10) ? 1.00 : 0;
+        const apparelSurcharge = (options && options.isApparel) ? 0.50 : 0;
+        const hazmatSurcharge = (options && options.isHazmat) ? 0.50 : 0;
+        const oversizeSurcharge = wfsInfo.oversizeSurcharge || 0;
+
+        return Math.round((base + lowPriceSurcharge + apparelSurcharge + hazmatSurcharge + oversizeSurcharge) * 100) / 100;
+    }
+
+    function estimateWalmartWfsStorage(wfsInfo, monthsInStorage, isQ4Peak) {
+        const months = Math.max(0, Number(monthsInStorage) || 0);
+        const ratePerCuFt = isQ4Peak ? 2.25 : 0.75;
+        return Math.round((wfsInfo.cubicFeet * ratePerCuFt * months) * 100) / 100;
+    }
+
+    function detectWalmartRevCategory(title, extraText) {
+        const text = `${title || ''} ${extraText || ''}`.toLowerCase();
+        if (/\b(playstation|ps5|ps4|xbox\s*(?:series|one)|nintendo\s*switch|game\s*console)\b/i.test(text) && !/\b(controller|case|cable|game)\b/i.test(text)) {
+            return 'video_game_consoles';
+        }
+        if (/\b(video\s*games|ps5\s*game|xbox\s*game|switch\s*game)\b/i.test(text)) return 'video_games';
+        if (/\b(laptop|macbook|chromebook|desktop\s*pc|personal\s*computer|tablet|ipad)\b/i.test(text)) return 'computers';
+        if (/\b(camera|dslr|mirrorless|camcorder|gopro|lens)\b/i.test(text)) return 'camera';
+        if (/\b(tv|television|smartphone|iphone|galaxy|headphone|earbud|speaker|soundbar|router|electronics)\b/i.test(text)) return 'electronics';
+        if (/\b(charger|cable|case|adapter|screen\s*protector|usb|mount)\b/i.test(text)) return 'electronics_acc';
+        if (/\b(clothing|shirt|hoodie|jacket|jeans|dress|pants|sweater|apparel|socks|leggings|shoes|sneakers)\b/i.test(text)) return 'apparel';
+        if (/\b(baby|diaper|stroller|pacifier|infant|toddler)\b/i.test(text)) return 'baby';
+        if (/\b(beauty|skincare|shampoo|makeup|cosmetics|vitamin|supplement|health|personal\s*care|lotion|serum)\b/i.test(text)) return 'beauty_health';
+        if (/\b(grocery|food|coffee|tea|snack|chocolate|protein|beverage)\b/i.test(text)) return 'grocery';
+        if (/\b(toys|lego|board\s*game|puzzle|doll|plush|action\s*figure)\b/i.test(text)) return 'toys';
+        if (/\b(sports|fitness|camping|hiking|golf|yoga|bike|outdoors|dumbbells)\b/i.test(text)) return 'sports';
+        if (/\b(automotive|car|tire|motor\s*oil|dash\s*cam)\b/i.test(text)) return 'automotive';
+        if (/\b(book|books|hardcover|paperback|novel|dvd|blu-ray|vinyl)\b/i.test(text)) return 'books_media';
+        if (/\b(jewelry|necklace|bracelet|earring|ring\s*gold|sterling\s*silver)\b/i.test(text)) return 'jewelry';
+        if (/\b(wristwatch|watch)\b/i.test(text)) return 'watches';
+        if (/\b(pet|dog|cat|kibble|treats|leash)\b/i.test(text)) return 'pet';
+        if (/\b(office|printer\s*paper|pen|notebook|binder)\b/i.test(text)) return 'office';
+        return 'home_kitchen';
+    }
+
+    function scrapeWalmartRevSpecs() {
+        let length = 8, width = 6, height = 4, dimUnit = 'in';
+        let weight = 0.8, weightUnit = 'lb';
+        let foundDims = false;
+        let foundWeight = false;
+
+        const specRows = document.querySelectorAll('[data-testid="product-specifications"] tr, #item-specifications tr, table tr, [data-testid="specification-row"]');
+        for (const row of specRows) {
+            const text = (row.textContent || '').replace(/\s+/g, ' ').trim();
+            const lower = text.toLowerCase();
+
+            if (!foundDims && (lower.includes('assembled product dimensions') || lower.includes('package dimensions') || lower.includes('dimensions'))) {
+                const m = text.match(/([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*(inches|inch|in|cm)?/i);
+                if (m) {
+                    length = parseFloat(m[1]) || length;
+                    width = parseFloat(m[2]) || width;
+                    height = parseFloat(m[3]) || height;
+                    dimUnit = (m[4] || '').toLowerCase().startsWith('cm') ? 'cm' : 'in';
+                    foundDims = true;
+                }
+            }
+            if (!foundWeight && (lower.includes('assembled product weight') || lower.includes('item weight') || lower.includes('shipping weight') || lower.includes('weight'))) {
+                const w = text.match(/([0-9]+(?:\.[0-9]+)?)\s*(pounds|pound|lbs|lb|ounces|ounce|oz|kilograms|kg)\b/i);
+                if (w) {
+                    const val = parseFloat(w[1]);
+                    const u = w[2].toLowerCase();
+                    if (!isNaN(val) && val > 0) {
+                        weight = val;
+                        weightUnit = u.startsWith('oz') || u.startsWith('ounc') ? 'oz' : (u.startsWith('kg') || u.startsWith('kilo') ? 'kg' : 'lb');
+                        foundWeight = true;
+                    }
+                }
+            }
+            if (foundDims && foundWeight) break;
+        }
+        return { length, width, height, dimUnit, weight, weightUnit, foundDims, foundWeight };
+    }
+
+    function isEtsySite() {
+        const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+        return host === 'etsy.com' || host.endsWith('.etsy.com');
+    }
+
+    // Etsy 2026 Seller Fee Schedule (by Seller Country)
+    const ETSY_COUNTRIES = {
+        us: { name: 'United States', symbol: '$', listingFee: 0.20, txRate: 0.065, procRate: 0.03, procFixed: 0.25, regRate: 0 },
+        uk: { name: 'United Kingdom', symbol: '£', listingFee: 0.16, txRate: 0.065, procRate: 0.04, procFixed: 0.20, regRate: 0.0048 },
+        ca: { name: 'Canada', symbol: 'CA$', listingFee: 0.27, txRate: 0.065, procRate: 0.03, procFixed: 0.25, regRate: 0.005 },
+        au: { name: 'Australia', symbol: 'A$', listingFee: 0.30, txRate: 0.065, procRate: 0.03, procFixed: 0.25, regRate: 0 }
+    };
+
+    function calculateEtsyRevFees(params) {
+        const country = ETSY_COUNTRIES[params.countryId] || ETSY_COUNTRIES.us;
+        const salePrice = Math.max(0, Number(params.salePrice) || 0);
+        const shipCharged = Math.max(0, Number(params.shipCharged) || 0);
+        const discountVal = Math.max(0, Number(params.discountVal) || 0);
+        const discountType = params.discountType === 'pct' ? 'pct' : 'amt';
+
+        const itemCost = Math.max(0, Number(params.itemCost) || 0);
+        const shipCost = Math.max(0, Number(params.shipCost) || 0);
+        const otherCost = Math.max(0, Number(params.otherCost) || 0);
+        const etsyAdSpend = Math.max(0, Number(params.etsyAdSpend) || 0);
+        const salesTax = Math.max(0, Number(params.salesTax) || 0);
+        const offsiteRate = Math.max(0, Number(params.offsiteRate) || 0);
+
+        const discountAmt = discountType === 'pct'
+            ? salePrice * (Math.min(100, discountVal) / 100)
+            : Math.min(salePrice, discountVal);
+        const discountedSale = Math.max(0, salePrice - discountAmt);
+        const orderRevenue = discountedSale + shipCharged;
+
+        const listingFee = orderRevenue > 0 ? country.listingFee : 0;
+        const transactionFee = orderRevenue * country.txRate;
+        const processingBase = orderRevenue + (orderRevenue > 0 ? salesTax : 0);
+        const paymentProcessingFee = orderRevenue > 0 ? (processingBase * country.procRate) + country.procFixed : 0;
+        const regulatoryFee = orderRevenue * country.regRate;
+        // Etsy Offsite Ads fee is capped at $100 per order
+        const offsiteAdsFee = orderRevenue > 0 ? Math.min(100, orderRevenue * offsiteRate) : 0;
+
+        const totalEtsyFees = listingFee + transactionFee + paymentProcessingFee + regulatoryFee + offsiteAdsFee;
+        const yourCosts = itemCost + shipCost + otherCost + etsyAdSpend;
+        const netProfit = orderRevenue - yourCosts - totalEtsyFees;
+        const marginPct = orderRevenue > 0 ? (netProfit / orderRevenue) * 100 : 0;
+        const feePctOfSale = orderRevenue > 0 ? (totalEtsyFees / orderRevenue) * 100 : 0;
+        const roiPct = itemCost > 0 ? (netProfit / itemCost) * 100 : null;
+
+        // Break-even total order revenue (simplified for un-capped region)
+        const totalVarRate = country.txRate + country.procRate + country.regRate + offsiteRate;
+        const fixedCostsAndFees = yourCosts + country.listingFee + country.procFixed + (salesTax * country.procRate);
+        const denom = 1 - totalVarRate;
+        const breakEvenRevenue = denom > 0 ? Math.max(0, fixedCostsAndFees / denom) : 0;
+
+        return {
+            country,
+            symbol: country.symbol,
+            discountAmt,
+            orderRevenue,
+            listingFee,
+            transactionFee,
+            paymentProcessingFee,
+            regulatoryFee,
+            offsiteAdsFee,
+            totalEtsyFees,
+            feePctOfSale,
+            yourCosts,
+            netProfit,
+            marginPct,
+            roiPct,
+            breakEvenRevenue
+        };
+    }
+
+    // eBay Fee & Profit Calculator Configuration & Engine (2025/2026 US & Global Rates)
+    const EBAY_SITES = {
+        ebay_us: { name: 'eBay.com (US)', symbol: '$', perOrderLow: 0.30, perOrderHigh: 0.40, perOrderThresh: 10, intlRate: 0.0165 },
+        ebay_ca: { name: 'eBay.ca (CA)', symbol: 'CA$', perOrderLow: 0.30, perOrderHigh: 0.40, perOrderThresh: 10, intlRate: 0.0165 },
+        ebay_uk: { name: 'eBay.co.uk (UK)', symbol: '£', perOrderLow: 0.30, perOrderHigh: 0.30, perOrderThresh: 10, intlRate: 0.0165 },
+        ebay_au: { name: 'eBay.com.au (AU)', symbol: 'A$', perOrderLow: 0.30, perOrderHigh: 0.40, perOrderThresh: 10, intlRate: 0.0165 }
+    };
+
+    const EBAY_REV_CATEGORIES = [
+        { id: 'most', name: 'Most categories (13.6% / Store 12.7%)', stdRate: 0.136, storeRate: 0.127, overRate: 0.0235, cap: 7500 },
+        { id: 'books_media', name: 'Books, Movies & Music (15.3% / Store 14.95%)', stdRate: 0.153, storeRate: 0.1495, overRate: 0.0235, cap: 7500 },
+        { id: 'electronics', name: 'Consumer Electronics & Cameras (13.6% / Store 9.35%)', stdRate: 0.136, storeRate: 0.0935, overRate: 0.0235, cap: 7500 },
+        { id: 'computers', name: 'Computers & Tablets (13.6% / Store 9.35%)', stdRate: 0.136, storeRate: 0.0935, overRate: 0.0235, cap: 7500 },
+        { id: 'clothing', name: 'Clothing, Shoes & Accessories (13.6% / Store 12.7%)', stdRate: 0.136, storeRate: 0.127, overRate: 0.0235, cap: 7500 },
+        { id: 'athletic_shoes_150', name: 'Athletic Shoes $150+ (8% / Store 7%)', stdRate: 0.08, storeRate: 0.07, overRate: 0.0235, cap: 7500 },
+        { id: 'trading_cards', name: 'Trading Cards (13.25% / Store 12.35%)', stdRate: 0.1325, storeRate: 0.1235, overRate: 0.0235, cap: 7500 },
+        { id: 'guitars_basses', name: 'Guitars & Basses (6.7% / Store 6.35%)', stdRate: 0.067, storeRate: 0.0635, overRate: 0.0235, cap: 7500 },
+        { id: 'jewelry_watches', name: 'Jewelry & Watches (15% / Store 13%)', stdRate: 0.15, storeRate: 0.13, overRate: 0.09, cap: 5000 },
+        { id: 'coins_bullion', name: 'Coins & Paper Money (13.25% / Store 7.35%)', stdRate: 0.1325, storeRate: 0.0735, overRate: 0.0235, cap: 7500 },
+        { id: 'heavy_equipment', name: 'Heavy Equipment (3% / Store 2.5%)', stdRate: 0.03, storeRate: 0.025, overRate: 0.005, cap: 15000 }
+    ];
+
+    function detectEbayRevCategory(title, extraText, price) {
+        const text = `${title || ''} ${extraText || ''}`.toLowerCase();
+        if (/\b(guitar|guitars|bass\s*guitar|fender\s*(?:stratocaster|telecaster|jazzmaster)|gibson\s*les\s*paul)\b/i.test(text)) {
+            return 'guitars_basses';
+        }
+        if (/\b(trading\s*card|sports\s*card|pokemon\s*card|psa\s*\d+|bgs\s*\d+|magic\s*the\s*gathering|yu-gi-oh|topps|panini)\b/i.test(text)) {
+            return 'trading_cards';
+        }
+        if (/\b(books|magazines|hardcover|paperback|dvd|blu-ray|movies\s*&\s*tv|audio\s*cd)\b/i.test(text) && !/\bvinyl\b/i.test(text)) {
+            return 'books_media';
+        }
+        if (/\b(laptop|macbook|chromebook|desktop|tablet|ipad|computer|monitor|gpu|cpu|motherboard|networking)\b/i.test(text)) {
+            return 'computers';
+        }
+        if (/\b(electronics|camera|dslr|headphone|earbud|speaker|tv|playstation|ps5|xbox|nintendo|iphone|smartphone)\b/i.test(text)) {
+            return 'electronics';
+        }
+        if ((Number(price) || 0) >= 150 && /\b(sneaker|sneakers|athletic\s*shoes|jordan|yeezy|nike\s*dunk|running\s*shoes)\b/i.test(text)) {
+            return 'athletic_shoes_150';
+        }
+        if (/\b(jewelry|necklace|bracelet|ring|earring|wristwatch|watch|rolex|omega|seiko)\b/i.test(text)) {
+            return 'jewelry_watches';
+        }
+        if (/\b(coins|bullion|silver\s*bar|gold\s*coin|paper\s*money|morgan\s*dollar)\b/i.test(text)) {
+            return 'coins_bullion';
+        }
+        if (/\b(clothing|shirt|jacket|jeans|dress|shoes|boots|handbag|purse|apparel)\b/i.test(text)) {
+            return 'clothing';
+        }
+        return 'most';
+    }
+
+    function calculateEbayRevFees(params) {
+        const site = EBAY_SITES[params.siteId] || EBAY_SITES.ebay_us;
+        const cat = EBAY_REV_CATEGORIES.find(c => c.id === params.categoryId) || EBAY_REV_CATEGORIES[0];
+        const isStore = params.sellerType === 'store';
+        const baseRate = isStore ? cat.storeRate : cat.stdRate;
+        const cap = cat.cap || 7500;
+
+        const itemPrice = Math.max(0, Number(params.itemPrice) || 0);
+        const shipPrice = Math.max(0, Number(params.shipPrice) || 0);
+        const itemCost = Math.max(0, Number(params.itemCost) || 0);
+        const shipCost = Math.max(0, Number(params.shipCost) || 0);
+        const otherCost = Math.max(0, Number(params.otherCost) || 0);
+        const salesTax = Math.max(0, Number(params.salesTax) || 0);
+        const promotedPct = Math.max(0, Number(params.promotedPct) || 0);
+
+        const totalSale = itemPrice + shipPrice;
+        const feeBase = totalSale + salesTax;
+
+        let fvf = feeBase <= cap
+            ? feeBase * baseRate
+            : (cap * baseRate) + ((feeBase - cap) * cat.overRate);
+        if (params.topRatedPlus) {
+            fvf *= 0.90;
+        }
+
+        const perOrderFee = totalSale > 0
+            ? (totalSale <= site.perOrderThresh ? site.perOrderLow : site.perOrderHigh)
+            : 0;
+
+        const intlRate = params.buyerLocation === 'intl' ? site.intlRate : 0;
+        const intlFee = feeBase * intlRate;
+        const promotedFee = feeBase * (promotedPct / 100);
+
+        const totalFees = fvf + perOrderFee + intlFee + promotedFee;
+        const expenses = itemCost + shipCost + otherCost;
+        const profit = totalSale - expenses - totalFees;
+        const marginPct = totalSale > 0 ? (profit / totalSale) * 100 : 0;
+        const feePctOfSale = totalSale > 0 ? (totalFees / totalSale) * 100 : 0;
+        const roiPct = itemCost > 0 ? (profit / itemCost) * 100 : null;
+
+        // Break-even item price (assuming buyer shipping price, expenses, tax, and fee rates stay fixed)
+        const effFvfRate = baseRate * (params.topRatedPlus ? 0.90 : 1);
+        const effTotalRate = effFvfRate + intlRate + (promotedPct / 100);
+        const denom = 1 - effTotalRate;
+        let breakEvenPrice = 0;
+        if (denom > 0) {
+            let candidate = (expenses + site.perOrderHigh + (salesTax * effTotalRate) - (shipPrice * denom)) / denom;
+            if (candidate + shipPrice <= site.perOrderThresh) {
+                candidate = (expenses + site.perOrderLow + (salesTax * effTotalRate) - (shipPrice * denom)) / denom;
+            }
+            breakEvenPrice = Math.max(0, candidate);
+        }
+
+        return {
+            symbol: site.symbol,
+            totalSale,
+            feeBase,
+            fvf,
+            effFvfPct: feeBase > 0 ? (fvf / feeBase) * 100 : baseRate * (params.topRatedPlus ? 90 : 100),
+            perOrderFee,
+            intlFee,
+            promotedFee,
+            totalFees,
+            feePctOfSale,
+            expenses,
+            profit,
+            marginPct,
+            roiPct,
+            breakEvenPrice
+        };
+    }
+
     // Official Amazon US Revenue Calculator Categories & Fee Rules
     const AMAZON_REV_CATEGORIES = [
         { id: 'home_kitchen', name: 'Home & Kitchen', type: 'flat', rate: 0.15, minFee: 0.30, vcf: 0 },
@@ -1340,6 +1808,9 @@
         const category = detectCategory(title, categoryContext);
         const amazonCategory = isAmazon ? detectAmazonRevCategory(title, categoryContext) : 'home_kitchen';
         const amazonSpecs = isAmazon ? scrapeAmazonRevCalcSpecs() : null;
+        const ebayCategory = isEbay ? detectEbayRevCategory(title, categoryContext, price) : 'most';
+        const walmartCategory = isWalmart ? detectWalmartRevCategory(title, categoryContext) : 'home_kitchen';
+        const walmartSpecs = isWalmart ? scrapeWalmartRevSpecs() : null;
         return {
             platform,
             isProductPage: true,
@@ -1350,6 +1821,9 @@
             category,
             amazonCategory,
             amazonSpecs,
+            ebayCategory,
+            walmartCategory,
+            walmartSpecs,
             url: window.location.href
         };
     }
@@ -1424,6 +1898,42 @@
                             <span>📊</span>
                             <span>Amazon Revenue Calculator</span>
                             <span class="seller-calc-amazon-rev-pill">FBA / FBM</span>
+                        </button>
+                        ` : ''}
+
+                        ${isEbayComSite() ? `
+                        <!-- eBay Fee & Profit Calculator Button (ebay.com only) -->
+                        <button type="button" id="sc-ebayRevBtn" class="seller-calc-ebay-rev-btn" title="Open eBay Fee & Profit Calculator">
+                            <span>🏷️</span>
+                            <span>eBay Fee & Profit Calculator</span>
+                            <span class="seller-calc-ebay-rev-pill">eBay Fees</span>
+                        </button>
+                        ` : ''}
+
+                        ${isPoshmarkSite() ? `
+                        <!-- Poshmark Fee & Profit Calculator Button (poshmark.com / .ca only) -->
+                        <button type="button" id="sc-poshRevBtn" class="seller-calc-posh-rev-btn" title="Open Poshmark Fee & Profit Calculator">
+                            <span>👗</span>
+                            <span>Poshmark Fee & Profit Calculator</span>
+                            <span class="seller-calc-posh-rev-pill">20% / $2.95</span>
+                        </button>
+                        ` : ''}
+
+                        ${isWalmartSite() ? `
+                        <!-- Walmart Revenue Calculator Button (walmart.com only) -->
+                        <button type="button" id="sc-walmartRevBtn" class="seller-calc-walmart-rev-btn" title="Open Walmart WFS / FBM Revenue Calculator">
+                            <span>✴️</span>
+                            <span>Walmart Revenue Calculator</span>
+                            <span class="seller-calc-walmart-rev-pill">WFS / FBM</span>
+                        </button>
+                        ` : ''}
+
+                        ${isEtsySite() ? `
+                        <!-- Etsy Revenue Calculator Button (etsy.com only) -->
+                        <button type="button" id="sc-etsyRevBtn" class="seller-calc-etsy-rev-btn" title="Open Etsy Revenue & Offsite Ads Calculator">
+                            <span>🧶</span>
+                            <span>Etsy Revenue Calculator</span>
+                            <span class="seller-calc-etsy-rev-pill">Etsy + Ads</span>
                         </button>
                         ` : ''}
 
@@ -1675,6 +2185,584 @@
                         </div>
                     </div>
 
+                    <!-- eBay Fee & Profit Calculator View -->
+                    <div id="seller-calc-view-ebay" style="display: none;">
+                        <div class="seller-calc-header-bar">
+                            <span class="seller-calc-ebay-subtitle">
+                                <span>🏷️ eBay Fee & Profit Calculator</span>
+                            </span>
+                            <button type="button" id="sc-backFromEbayBtn" class="seller-calc-header-btn">← Back</button>
+                        </div>
+
+                        <div class="seller-calc-amz-subtitle-row">
+                            <span class="seller-calc-amz-row-muted">Pricing Information</span>
+                            <span class="seller-calc-ebay-site-badge" id="sc-ebSiteBadge">eBay.com (US)</span>
+                        </div>
+
+                        <!-- Pricing & Costs Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Item price ($)</label>
+                                    <input type="number" id="sc-ebItemPrice" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Shipping price ($)</label>
+                                    <input type="number" id="sc-ebShipPrice" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Item costs ($)</label>
+                                    <input type="number" id="sc-ebItemCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Shipping costs ($)</label>
+                                    <input type="number" id="sc-ebShipCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-field" style="margin-bottom: 0;">
+                                <label>Other costs ($)</label>
+                                <input type="number" id="sc-ebOtherCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                            </div>
+                        </div>
+
+                        <!-- eBay Fees Settings & Breakdown Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-amz-card-header">
+                                <span>eBay Fees</span>
+                                <span id="sc-ebHeaderFees">$0.00</span>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>eBay site</label>
+                                    <select id="sc-ebSite" class="seller-calc-select">
+                                        <option value="ebay_us" selected>eBay.com (US)</option>
+                                        <option value="ebay_ca">eBay.ca (CA)</option>
+                                        <option value="ebay_uk">eBay.co.uk (UK)</option>
+                                        <option value="ebay_au">eBay.com.au (AU)</option>
+                                    </select>
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Seller type</label>
+                                    <select id="sc-ebSellerType" class="seller-calc-select">
+                                        <option value="nostore" selected>No store / Starter</option>
+                                        <option value="store">Store (Basic+)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-field">
+                                <label>Category</label>
+                                <select id="sc-ebCategory" class="seller-calc-select">
+                                    ${EBAY_REV_CATEGORIES.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+                                </select>
+                            </div>
+
+                            <div class="seller-calc-field">
+                                <label>Buyer location</label>
+                                <select id="sc-ebBuyerLoc" class="seller-calc-select">
+                                    <option value="domestic" selected>Domestic buyer</option>
+                                    <option value="intl">International buyer (+1.65%)</option>
+                                    <option value="eis">eBay Int'l Shipping (0% fee)</option>
+                                </select>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field" style="margin-bottom: 4px;">
+                                    <label>Promoted ads (%)</label>
+                                    <input type="number" id="sc-ebPromotedPct" class="seller-calc-input" placeholder="0" min="0" step="0.1" inputmode="decimal" value="0">
+                                </div>
+                                <div class="seller-calc-field" style="margin-bottom: 4px;">
+                                    <label>Sales tax ($)</label>
+                                    <input type="number" id="sc-ebSalesTax" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-ebay-chk-row">
+                                <label class="seller-calc-ebay-chk-label" title="10% discount on Final Value Fee for Top Rated Plus listings">
+                                    <input type="checkbox" id="sc-ebTopRated">
+                                    <span>Top Rated Plus (10% off FVF)</span>
+                                </label>
+                            </div>
+
+                            <hr class="seller-calc-amz-divider">
+
+                            <div class="seller-calc-amz-row">
+                                <span id="sc-ebFvfLabel">Final Value Fee (13.6%)</span>
+                                <span id="sc-ebFvfVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <span>Per-Order Fee</span>
+                                <span id="sc-ebPerOrderVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row" id="sc-ebIntlRow" style="display: none;">
+                                <span>International Fee (1.65%)</span>
+                                <span id="sc-ebIntlVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row" id="sc-ebPromotedRow" style="display: none;">
+                                <span>Promoted Ads Fee</span>
+                                <span id="sc-ebPromotedVal">$0.00</span>
+                            </div>
+                        </div>
+
+                        <!-- 4 Summary Cards matching eBay Calculator -->
+                        <div class="seller-calc-ebay-summary-grid">
+                            <div class="seller-calc-ebay-summary-card">
+                                <span class="seller-calc-amz-summary-label">Fees</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-ebTotalFeesVal">$0.00</span>
+                                <span class="seller-calc-ebay-summary-sub" id="sc-ebFeesPctSub">0.0% of the sale</span>
+                            </div>
+                            <div class="seller-calc-ebay-summary-card">
+                                <span class="seller-calc-amz-summary-label">Break Even Price</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-ebBreakEvenVal">$0.00</span>
+                                <span class="seller-calc-ebay-summary-sub">Min. item price</span>
+                            </div>
+                            <div class="seller-calc-ebay-summary-card">
+                                <span class="seller-calc-amz-summary-label">Expenses</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-ebExpensesVal">$0.00</span>
+                                <span class="seller-calc-ebay-summary-sub">Item + Ship + Other</span>
+                            </div>
+                            <div class="seller-calc-ebay-summary-card">
+                                <span class="seller-calc-amz-summary-label">Profit</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-ebProfitVal">$0.00</span>
+                                <span class="seller-calc-ebay-summary-sub" id="sc-ebMarginSub">0.0% margin</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Poshmark Fee & Profit Calculator View -->
+                    <div id="seller-calc-view-poshmark" style="display: none;">
+                        <div class="seller-calc-header-bar">
+                            <span class="seller-calc-posh-subtitle">
+                                <span>👗 Poshmark Calculator</span>
+                            </span>
+                            <button type="button" id="sc-backFromPoshBtn" class="seller-calc-header-btn">← Back</button>
+                        </div>
+
+                        <div class="seller-calc-amz-subtitle-row">
+                            <span class="seller-calc-amz-row-muted">Sale & Cost Inputs</span>
+                            <span class="seller-calc-posh-site-badge" id="sc-pmSiteBadge">Poshmark US</span>
+                        </div>
+
+                        <!-- Sale Price & Cost of Goods Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Sale Price ($)</label>
+                                    <input type="number" id="sc-pmSalePrice" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label><span class="seller-calc-posh-dot" style="background:#ef4444;"></span>Cost of Goods ($)</label>
+                                    <input type="number" id="sc-pmCogs" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field" style="margin-bottom: 0;">
+                                    <label>Supplies / Other ($)</label>
+                                    <input type="number" id="sc-pmOtherCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                                <div class="seller-calc-field" style="margin-bottom: 0;">
+                                    <label>Promoted Closet ($)</label>
+                                    <input type="number" id="sc-pmPromotedSpend" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Shipping Discount & Overweight Label Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-amz-card-header">
+                                <span>Shipping & Label Options</span>
+                                <span id="sc-pmShipOpsTotal">$0.00</span>
+                            </div>
+
+                            <div class="seller-calc-field">
+                                <label>Seller Shipping Discount</label>
+                                <select id="sc-pmShipDiscountPreset" class="seller-calc-select">
+                                    <option value="none" selected>No Shipping Discount ($0.00)</option>
+                                    <option value="otl">Offer Discount ($4.99 Ship / -$1.50)</option>
+                                    <option value="free">Free Shipping (-$6.49 US / -CA$13.49)</option>
+                                    <option value="custom">Custom Discount ($)</option>
+                                </select>
+                            </div>
+
+                            <div class="seller-calc-field" id="sc-pmCustomShipWrap" style="display: none;">
+                                <label>Custom Shipping Discount ($)</label>
+                                <input type="number" id="sc-pmCustomShipDisc" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                            </div>
+
+                            <div class="seller-calc-field" style="margin-bottom: 0;">
+                                <label>Package Weight (Label Tier)</label>
+                                <select id="sc-pmOverweightTier" class="seller-calc-select">
+                                    <option value="0" selected>Up to 5 lbs (Standard Label — $0.00)</option>
+                                    <option value="5">5.01 – 10 lbs (Upgraded Label +$5.00)</option>
+                                    <option value="10">10.01 – 15 lbs (Upgraded Label +$10.00)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Taxes and Fees Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-amz-card-header">
+                                <span>Taxes and Fees</span>
+                                <span id="sc-pmTaxesFeesTotal">$0.00</span>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Poshmark Region</label>
+                                    <select id="sc-pmRegion" class="seller-calc-select">
+                                        <option value="posh_us" selected>Poshmark US (.com)</option>
+                                        <option value="posh_ca">Poshmark CA (.ca)</option>
+                                    </select>
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Sales Tax Rate (%)</label>
+                                    <input type="number" id="sc-pmTaxRate" class="seller-calc-input" placeholder="0" min="0" step="0.1" inputmode="decimal" value="0">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-amz-row">
+                                <span><span class="seller-calc-posh-dot" style="background:#eab308;"></span>Sales Tax Amount</span>
+                                <span id="sc-pmTaxAmount">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <span><span class="seller-calc-posh-dot" style="background:#a855f7;"></span>Poshmark Fee</span>
+                                <span id="sc-pmFeeVal">$2.95</span>
+                            </div>
+                            <div class="seller-calc-amz-row" id="sc-pmShipDiscRow" style="display: none;">
+                                <span>Shipping Discount</span>
+                                <span id="sc-pmShipDiscVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row" id="sc-pmOverweightRow" style="display: none;">
+                                <span>Overweight Label Fee</span>
+                                <span id="sc-pmOverweightVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-posh-note" id="sc-pmFeeNote">* Poshmark Fee: 20% if $15+, $2.95 if under $15</div>
+                        </div>
+
+                        <!-- Summary Cards -->
+                        <div class="seller-calc-ebay-summary-grid">
+                            <div class="seller-calc-ebay-summary-card">
+                                <span class="seller-calc-amz-summary-label"><span class="seller-calc-posh-dot" style="background:#38bdf8;"></span>Net Profit</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-pmNetProfit">$0.00</span>
+                                <span class="seller-calc-ebay-summary-sub" id="sc-pmRoiSub">ROI: -</span>
+                            </div>
+                            <div class="seller-calc-ebay-summary-card">
+                                <span class="seller-calc-amz-summary-label">Profit Margin</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-pmProfitMargin">0.0%</span>
+                                <span class="seller-calc-ebay-summary-sub" id="sc-pmBreakEvenSub">Break-Even: $2.95</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Walmart Revenue Calculator View (WFS / FBM) -->
+                    <div id="seller-calc-view-walmart" style="display: none;">
+                        <div class="seller-calc-amz-header-bar">
+                            <div class="seller-calc-fulfillment-toggle" role="group" aria-label="Walmart Fulfillment Method">
+                                <button type="button" id="sc-wmModeWfsBtn" class="seller-calc-toggle-pill active-wfs" title="Walmart Fulfillment Services (WFS)">WFS</button>
+                                <button type="button" id="sc-wmModeFbmBtn" class="seller-calc-toggle-pill" title="Fulfilled by Merchant (FBM)">FBM</button>
+                            </div>
+                            <button type="button" id="sc-backFromWalmartBtn" class="seller-calc-header-btn">← Back</button>
+                        </div>
+
+                        <div class="seller-calc-amz-subtitle-row">
+                            <span class="seller-calc-wm-subtitle" id="sc-wmModeSubtitle">📦 WFS · Walmart Ships</span>
+                            <span class="seller-calc-wm-tier-badge" id="sc-wmSizeTierBadge">Standard · 2 lb</span>
+                        </div>
+
+                        <div class="seller-calc-field">
+                            <label>Walmart Category</label>
+                            <select id="sc-wmCategory" class="seller-calc-select">
+                                ${WALMART_REV_CATEGORIES.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+                            </select>
+                        </div>
+
+                        <div class="seller-calc-grid-2">
+                            <div class="seller-calc-field">
+                                <label>Selling Price ($)</label>
+                                <input type="number" id="sc-wmSellPrice" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                            </div>
+                            <div class="seller-calc-field">
+                                <label>Cost of Goods ($)</label>
+                                <input type="number" id="sc-wmCogs" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                            </div>
+                        </div>
+
+                        <!-- WFS Specific Inputs -->
+                        <div id="sc-wmWfsInputsSection">
+                            <div class="seller-calc-field">
+                                <label>Package Dimensions (L × W × H)</label>
+                                <div class="seller-calc-amz-dims-row">
+                                    <input type="number" id="sc-wmDimL" class="seller-calc-input" placeholder="L" min="0" step="0.1" inputmode="decimal" value="8">
+                                    <input type="number" id="sc-wmDimW" class="seller-calc-input" placeholder="W" min="0" step="0.1" inputmode="decimal" value="6">
+                                    <input type="number" id="sc-wmDimH" class="seller-calc-input" placeholder="H" min="0" step="0.1" inputmode="decimal" value="4">
+                                    <select id="sc-wmDimUnit" class="seller-calc-select">
+                                        <option value="in" selected>in</option>
+                                        <option value="cm">cm</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Packaged Weight</label>
+                                    <div class="seller-calc-amz-weight-row">
+                                        <input type="number" id="sc-wmWeight" class="seller-calc-input" placeholder="0.8" min="0" step="0.01" inputmode="decimal" value="0.8">
+                                        <select id="sc-wmWeightUnit" class="seller-calc-select">
+                                            <option value="lb" selected>lb</option>
+                                            <option value="oz">oz</option>
+                                            <option value="kg">kg</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Inbound + Prep ($)</label>
+                                    <input type="number" id="sc-wmInboundCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-field">
+                                <label>Months in Storage</label>
+                                <input type="number" id="sc-wmMonthsStorage" class="seller-calc-input" placeholder="1" min="0" step="0.5" inputmode="decimal" value="1">
+                                <div class="seller-calc-wfs-chips">
+                                    <label class="seller-calc-wfs-chip" title="+$0.50 per unit WFS apparel surcharge">
+                                        <input type="checkbox" id="sc-wmWfsApparel">
+                                        <span>Apparel (+$0.50)</span>
+                                    </label>
+                                    <label class="seller-calc-wfs-chip" title="+$0.50 per unit WFS hazmat surcharge">
+                                        <input type="checkbox" id="sc-wmWfsHazmat">
+                                        <span>Hazmat (+$0.50)</span>
+                                    </label>
+                                    <label class="seller-calc-wfs-chip" title="Oct–Dec peak storage rate ($2.25/cu ft vs $0.75/cu ft)">
+                                        <input type="checkbox" id="sc-wmWfsQ4Peak">
+                                        <span>Q4 Peak Storage</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- FBM Specific Inputs -->
+                        <div id="sc-wmFbmInputsSection" style="display: none;">
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Shipping + Packaging ($)</label>
+                                    <input type="number" id="sc-wmFbmShipCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Buyer Shipping Charge ($)</label>
+                                    <input type="number" id="sc-wmFbmShipCharge" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Walmart Fees & Fulfillment Breakdown Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-amz-card-header">
+                                <span id="sc-wmBreakdownTitle">WFS Fee Breakdown</span>
+                                <span id="sc-wmTotalCostVal">$0.00</span>
+                            </div>
+
+                            <div class="seller-calc-amz-row">
+                                <span id="sc-wmReferralLabel">Referral Fee (15.0%)</span>
+                                <span id="sc-wmReferralFee">$0.00</span>
+                            </div>
+
+                            <!-- WFS breakdown rows -->
+                            <div id="sc-wmWfsBreakdownRows">
+                                <div class="seller-calc-amz-row">
+                                    <span>WFS Fulfillment <span class="seller-calc-amz-row-muted" id="sc-wmShipWeightHint">(2 lb)</span></span>
+                                    <div class="seller-calc-amz-inline-input-wrap">
+                                        <button type="button" id="sc-wmResetWfsBtn" class="seller-calc-amz-auto-btn" style="display: none;" title="Reset to estimated WFS fee">Auto</button>
+                                        <input type="number" id="sc-wmWfsFeeInput" class="seller-calc-amz-mini-input" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                                    </div>
+                                </div>
+                                <div class="seller-calc-amz-row seller-calc-amz-row-muted">
+                                    <span>Storage (<span id="sc-wmCuFtHint">0.11</span> cu ft)</span>
+                                    <span id="sc-wmStorageFeeVal">$0.00</span>
+                                </div>
+                                <div class="seller-calc-amz-row seller-calc-amz-row-muted">
+                                    <span>Inbound + Prep</span>
+                                    <span id="sc-wmInboundFeeVal">$0.00</span>
+                                </div>
+                            </div>
+
+                            <!-- FBM breakdown rows -->
+                            <div id="sc-wmFbmBreakdownRows" style="display: none;">
+                                <div class="seller-calc-amz-row seller-calc-amz-row-muted">
+                                    <span>Total Sales Price</span>
+                                    <span id="sc-wmFbmTotalSalesVal">$0.00</span>
+                                </div>
+                                <div class="seller-calc-amz-row seller-calc-amz-row-muted">
+                                    <span>Shipping + Packaging</span>
+                                    <span id="sc-wmFbmShipCostVal">$0.00</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Summary Metrics (Isolated to Active Mode Only) -->
+                        <div class="seller-calc-amz-summary-grid" style="margin-bottom: 0;">
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Cost / Unit</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-wmCostPerUnit">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Net Profit</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-wmNetProfit">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Net Margin</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-wmNetMargin">0.0%</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">ROI</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-wmRoiVal">-</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Etsy Revenue Calculator View -->
+                    <div id="seller-calc-view-etsy" style="display: none;">
+                        <div class="seller-calc-header-bar">
+                            <span class="seller-calc-et-subtitle">
+                                <span>🧶 Etsy Revenue Calculator</span>
+                            </span>
+                            <button type="button" id="sc-backFromEtsyBtn" class="seller-calc-header-btn">← Back</button>
+                        </div>
+
+                        <div class="seller-calc-amz-subtitle-row">
+                            <span class="seller-calc-amz-row-muted">Revenue & Your Costs</span>
+                            <span class="seller-calc-et-country-badge" id="sc-etCountryBadge">United States</span>
+                        </div>
+
+                        <!-- Revenue & Discount Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Sale price ($)</label>
+                                    <input type="number" id="sc-etSalePrice" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Shipping charged ($)</label>
+                                    <input type="number" id="sc-etShipCharged" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-field">
+                                <label>Discount</label>
+                                <div class="seller-calc-et-discount-row">
+                                    <input type="number" id="sc-etDiscountVal" class="seller-calc-input" placeholder="0" min="0" step="0.01" inputmode="decimal" value="0">
+                                    <div class="seller-calc-et-unit-toggle" role="group" aria-label="Discount Type">
+                                        <button type="button" id="sc-etDiscDollarBtn" class="seller-calc-et-unit-btn active">$</button>
+                                        <button type="button" id="sc-etDiscPctBtn" class="seller-calc-et-unit-btn">%</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Cost of item ($)</label>
+                                    <input type="number" id="sc-etItemCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Shipping cost ($)</label>
+                                    <input type="number" id="sc-etShipCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field" style="margin-bottom: 0;">
+                                    <label>Other / Supplies ($)</label>
+                                    <input type="number" id="sc-etOtherCost" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                                <div class="seller-calc-field" style="margin-bottom: 0;">
+                                    <label>Etsy Ads Spend ($)</label>
+                                    <input type="number" id="sc-etAdSpend" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Fees & Ads Card -->
+                        <div class="seller-calc-amz-card">
+                            <div class="seller-calc-amz-card-header">
+                                <span>Fees & Ads Breakdown</span>
+                                <span id="sc-etHeaderFees">$0.00</span>
+                            </div>
+
+                            <div class="seller-calc-grid-2">
+                                <div class="seller-calc-field">
+                                    <label>Seller country</label>
+                                    <select id="sc-etCountry" class="seller-calc-select">
+                                        <option value="us" selected>United States</option>
+                                        <option value="uk">United Kingdom</option>
+                                        <option value="ca">Canada</option>
+                                        <option value="au">Australia</option>
+                                    </select>
+                                </div>
+                                <div class="seller-calc-field">
+                                    <label>Buyer Sales Tax ($)</label>
+                                    <input type="number" id="sc-etSalesTax" class="seller-calc-input" placeholder="0.00" min="0" step="0.01" inputmode="decimal" value="0.00">
+                                </div>
+                            </div>
+
+                            <div class="seller-calc-field">
+                                <label>Advertising (Offsite Ads)</label>
+                                <select id="sc-etOffsiteAds" class="seller-calc-select">
+                                    <option value="0" selected>No Offsite Ads (0%)</option>
+                                    <option value="0.15">Offsite Ads — Under $10k/yr (15%)</option>
+                                    <option value="0.12">Offsite Ads — $10k+/yr (12%)</option>
+                                </select>
+                            </div>
+
+                            <hr class="seller-calc-amz-divider">
+
+                            <div class="seller-calc-amz-row">
+                                <span>Listing Fee</span>
+                                <span id="sc-etListingFeeVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <span>Transaction Fee (6.5%)</span>
+                                <span id="sc-etTxFeeVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row">
+                                <span id="sc-etProcFeeLabel">Payment Processing (3% + $0.25)</span>
+                                <span id="sc-etProcFeeVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row" id="sc-etRegRow" style="display: none;">
+                                <span id="sc-etRegLabel">Regulatory Operating Fee</span>
+                                <span id="sc-etRegFeeVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-row" id="sc-etOffsiteRow" style="display: none;">
+                                <span id="sc-etOffsiteLabel">Offsite Ads Fee (15%)</span>
+                                <span id="sc-etOffsiteFeeVal">$0.00</span>
+                            </div>
+                        </div>
+
+                        <!-- Summary Cards -->
+                        <div class="seller-calc-amz-summary-grid" style="margin-bottom: 0;">
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Total Fees</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-etTotalFeesVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Net Profit</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-etNetProfitVal">$0.00</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">Margin</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-etMarginVal">0.0%</span>
+                            </div>
+                            <div class="seller-calc-amz-summary-card">
+                                <span class="seller-calc-amz-summary-label">ROI</span>
+                                <span class="seller-calc-amz-summary-val" id="sc-etRoiVal">-</span>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Sourcing Scout List View -->
                     <div id="seller-calc-view-sourcing" style="display: none;">
                         <div class="seller-calc-header-bar">
@@ -1755,6 +2843,10 @@
 
             const viewMain = container.querySelector('#seller-calc-view-main');
             const viewAmazon = container.querySelector('#seller-calc-view-amazon');
+            const viewEbay = container.querySelector('#seller-calc-view-ebay');
+            const viewPoshmark = container.querySelector('#seller-calc-view-poshmark');
+            const viewWalmart = container.querySelector('#seller-calc-view-walmart');
+            const viewEtsy = container.querySelector('#seller-calc-view-etsy');
             const viewSourcing = container.querySelector('#seller-calc-view-sourcing');
             const viewSettings = container.querySelector('#seller-calc-view-settings');
             const viewSupport = container.querySelector('#seller-calc-view-support');
@@ -2002,7 +3094,7 @@
             // Navigation
             function showView(target) {
                 currentActiveView = target;
-                [viewMain, viewAmazon, viewSourcing, viewSettings, viewSupport].forEach(v => {
+                [viewMain, viewAmazon, viewEbay, viewPoshmark, viewWalmart, viewEtsy, viewSourcing, viewSettings, viewSupport].forEach(v => {
                     if (v) v.style.display = v === target ? 'block' : 'none';
                 });
                 updateRatingBanner();
@@ -2311,6 +3403,599 @@
             ].forEach(el => {
                 if (!el) return;
                 el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', calculateAmazonRev);
+            });
+
+            // eBay Fee & Profit Calculator State & Logic
+            const ebItemPriceInp = container.querySelector('#sc-ebItemPrice');
+            const ebShipPriceInp = container.querySelector('#sc-ebShipPrice');
+            const ebItemCostInp = container.querySelector('#sc-ebItemCost');
+            const ebShipCostInp = container.querySelector('#sc-ebShipCost');
+            const ebOtherCostInp = container.querySelector('#sc-ebOtherCost');
+            const ebSiteSel = container.querySelector('#sc-ebSite');
+            const ebSellerTypeSel = container.querySelector('#sc-ebSellerType');
+            const ebCategorySel = container.querySelector('#sc-ebCategory');
+            const ebBuyerLocSel = container.querySelector('#sc-ebBuyerLoc');
+            const ebPromotedPctInp = container.querySelector('#sc-ebPromotedPct');
+            const ebSalesTaxInp = container.querySelector('#sc-ebSalesTax');
+            const ebTopRatedChk = container.querySelector('#sc-ebTopRated');
+
+            [
+                ebItemPriceInp, ebShipPriceInp, ebItemCostInp, ebShipCostInp,
+                ebOtherCostInp, ebPromotedPctInp, ebSalesTaxInp
+            ].forEach(inp => {
+                if (inp) restrictToPositiveNumbers(inp);
+            });
+
+            function formatEbayMoney(val, sym) {
+                const n = Number(val) || 0;
+                return n < 0 ? `-${sym}${Math.abs(n).toFixed(2)}` : `${sym}${n.toFixed(2)}`;
+            }
+
+            function calculateEbayRev() {
+                if (!viewEbay) return;
+                const siteId = ebSiteSel ? ebSiteSel.value : 'ebay_us';
+                const res = calculateEbayRevFees({
+                    siteId,
+                    sellerType: ebSellerTypeSel ? ebSellerTypeSel.value : 'nostore',
+                    categoryId: ebCategorySel ? ebCategorySel.value : 'most',
+                    buyerLocation: ebBuyerLocSel ? ebBuyerLocSel.value : 'domestic',
+                    itemPrice: ebItemPriceInp ? parseFloat(ebItemPriceInp.value) || 0 : 0,
+                    shipPrice: ebShipPriceInp ? parseFloat(ebShipPriceInp.value) || 0 : 0,
+                    itemCost: ebItemCostInp ? parseFloat(ebItemCostInp.value) || 0 : 0,
+                    shipCost: ebShipCostInp ? parseFloat(ebShipCostInp.value) || 0 : 0,
+                    otherCost: ebOtherCostInp ? parseFloat(ebOtherCostInp.value) || 0 : 0,
+                    promotedPct: ebPromotedPctInp ? parseFloat(ebPromotedPctInp.value) || 0 : 0,
+                    salesTax: ebSalesTaxInp ? parseFloat(ebSalesTaxInp.value) || 0 : 0,
+                    topRatedPlus: Boolean(ebTopRatedChk && ebTopRatedChk.checked)
+                });
+
+                const siteMeta = EBAY_SITES[siteId] || EBAY_SITES.ebay_us;
+                const siteBadge = container.querySelector('#sc-ebSiteBadge');
+                if (siteBadge) siteBadge.textContent = siteMeta.name;
+
+                const sym = res.symbol;
+                container.querySelector('#sc-ebHeaderFees').textContent = formatEbayMoney(res.totalFees, sym);
+                container.querySelector('#sc-ebFvfLabel').textContent = `Final Value Fee (${res.effFvfPct.toFixed(2).replace(/\.00$/, '')}%)`;
+                container.querySelector('#sc-ebFvfVal').textContent = formatEbayMoney(res.fvf, sym);
+                container.querySelector('#sc-ebPerOrderVal').textContent = formatEbayMoney(res.perOrderFee, sym);
+
+                const intlRow = container.querySelector('#sc-ebIntlRow');
+                if (intlRow) {
+                    intlRow.style.display = res.intlFee > 0 ? 'flex' : 'none';
+                    container.querySelector('#sc-ebIntlVal').textContent = formatEbayMoney(res.intlFee, sym);
+                }
+
+                const promRow = container.querySelector('#sc-ebPromotedRow');
+                if (promRow) {
+                    promRow.style.display = res.promotedFee > 0 ? 'flex' : 'none';
+                    container.querySelector('#sc-ebPromotedVal').textContent = formatEbayMoney(res.promotedFee, sym);
+                }
+
+                container.querySelector('#sc-ebTotalFeesVal').textContent = formatEbayMoney(res.totalFees, sym);
+                container.querySelector('#sc-ebFeesPctSub').textContent = `${res.feePctOfSale.toFixed(1)}% of the sale`;
+                container.querySelector('#sc-ebBreakEvenVal').textContent = formatEbayMoney(res.breakEvenPrice, sym);
+                container.querySelector('#sc-ebExpensesVal').textContent = formatEbayMoney(res.expenses, sym);
+
+                const profitEl = container.querySelector('#sc-ebProfitVal');
+                profitEl.textContent = formatEbayMoney(res.profit, sym);
+                profitEl.style.color = res.profit < 0 ? '#ef4444' : (res.profit > 0 ? '#4ade80' : '#f8fafc');
+
+                const marginSub = container.querySelector('#sc-ebMarginSub');
+                const roiPart = res.roiPct !== null ? ` • ${res.roiPct.toFixed(0)}% ROI` : '';
+                marginSub.textContent = `${res.marginPct.toFixed(1)}% margin${roiPart}`;
+                marginSub.style.color = res.profit < 0 ? '#fca5a5' : (res.profit > 0 ? '#86efac' : '#94a3b8');
+            }
+
+            const ebayRevBtn = container.querySelector('#sc-ebayRevBtn');
+            if (ebayRevBtn) {
+                ebayRevBtn.addEventListener('click', () => {
+                    const fresh = scrapeCurrentListing();
+                    if (fresh && fresh.isProductPage) {
+                        currentData = { ...currentData, ...fresh };
+                    }
+                    const currentSell = parseFloat(sellPriceInp.value) || currentData.price || 0;
+                    const currentCost = parseFloat(costInp.value) || 0;
+                    const currentShip = parseFloat(shippingInp.value) || currentData.shipping || 0;
+
+                    if (ebItemPriceInp) ebItemPriceInp.value = currentSell > 0 ? currentSell.toFixed(2) : '';
+                    if (ebShipPriceInp) ebShipPriceInp.value = currentShip > 0 ? currentShip.toFixed(2) : '0.00';
+                    if (ebItemCostInp) ebItemCostInp.value = currentCost > 0 ? currentCost.toFixed(2) : '';
+                    if (ebCategorySel && currentData.ebayCategory) {
+                        ebCategorySel.value = currentData.ebayCategory;
+                    }
+                    showView(viewEbay);
+                    calculateEbayRev();
+                });
+            }
+
+            const backFromEbayBtn = container.querySelector('#sc-backFromEbayBtn');
+            if (backFromEbayBtn) {
+                backFromEbayBtn.addEventListener('click', () => {
+                    returnToMainView();
+                });
+            }
+
+            [
+                ebItemPriceInp, ebShipPriceInp, ebItemCostInp, ebShipCostInp,
+                ebOtherCostInp, ebSiteSel, ebSellerTypeSel, ebCategorySel,
+                ebBuyerLocSel, ebPromotedPctInp, ebSalesTaxInp, ebTopRatedChk
+            ].forEach(el => {
+                if (!el) return;
+                el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', calculateEbayRev);
+            });
+
+            // Poshmark Fee & Profit Calculator State & Logic
+            const pmSalePriceInp = container.querySelector('#sc-pmSalePrice');
+            const pmCogsInp = container.querySelector('#sc-pmCogs');
+            const pmOtherCostInp = container.querySelector('#sc-pmOtherCost');
+            const pmPromotedSpendInp = container.querySelector('#sc-pmPromotedSpend');
+            const pmShipDiscountPresetSel = container.querySelector('#sc-pmShipDiscountPreset');
+            const pmCustomShipWrap = container.querySelector('#sc-pmCustomShipWrap');
+            const pmCustomShipDiscInp = container.querySelector('#sc-pmCustomShipDisc');
+            const pmOverweightTierSel = container.querySelector('#sc-pmOverweightTier');
+            const pmRegionSel = container.querySelector('#sc-pmRegion');
+            const pmTaxRateInp = container.querySelector('#sc-pmTaxRate');
+
+            [
+                pmSalePriceInp, pmCogsInp, pmOtherCostInp, pmPromotedSpendInp,
+                pmCustomShipDiscInp, pmTaxRateInp
+            ].forEach(inp => {
+                if (inp) restrictToPositiveNumbers(inp);
+            });
+
+            function calculatePoshmarkRev() {
+                if (!viewPoshmark) return;
+                const regionId = pmRegionSel ? pmRegionSel.value : 'posh_us';
+                const region = POSHMARK_REGIONS[regionId] || POSHMARK_REGIONS.posh_us;
+                const sym = region.symbol;
+
+                const preset = pmShipDiscountPresetSel ? pmShipDiscountPresetSel.value : 'none';
+                if (pmCustomShipWrap) {
+                    pmCustomShipWrap.style.display = preset === 'custom' ? 'block' : 'none';
+                }
+                let shipDiscount = 0;
+                if (preset === 'otl') shipDiscount = region.otlShipDiscount;
+                else if (preset === 'free') shipDiscount = region.stdShip;
+                else if (preset === 'custom') shipDiscount = Math.max(0, parseFloat(pmCustomShipDiscInp.value) || 0);
+
+                const overweightFee = pmOverweightTierSel ? Math.max(0, parseFloat(pmOverweightTierSel.value) || 0) : 0;
+
+                const res = calculatePoshmarkRevFees({
+                    regionId,
+                    salePrice: pmSalePriceInp ? parseFloat(pmSalePriceInp.value) || 0 : 0,
+                    cogs: pmCogsInp ? parseFloat(pmCogsInp.value) || 0 : 0,
+                    otherCost: pmOtherCostInp ? parseFloat(pmOtherCostInp.value) || 0 : 0,
+                    taxRatePct: pmTaxRateInp ? parseFloat(pmTaxRateInp.value) || 0 : 0,
+                    shipDiscount,
+                    overweightFee,
+                    promotedSpend: pmPromotedSpendInp ? parseFloat(pmPromotedSpendInp.value) || 0 : 0
+                });
+
+                const siteBadge = container.querySelector('#sc-pmSiteBadge');
+                if (siteBadge) siteBadge.textContent = region.badge;
+
+                container.querySelector('#sc-pmShipOpsTotal').textContent = formatEbayMoney(shipDiscount + overweightFee, sym);
+                container.querySelector('#sc-pmTaxesFeesTotal').textContent = formatEbayMoney(res.taxAmount + res.effectivePoshFee + shipDiscount + overweightFee, sym);
+                container.querySelector('#sc-pmTaxAmount').textContent = formatEbayMoney(res.taxAmount, sym);
+                container.querySelector('#sc-pmFeeVal').textContent = formatEbayMoney(res.poshmarkFee, sym);
+
+                const shipDiscRow = container.querySelector('#sc-pmShipDiscRow');
+                if (shipDiscRow) {
+                    shipDiscRow.style.display = shipDiscount > 0 ? 'flex' : 'none';
+                    container.querySelector('#sc-pmShipDiscVal').textContent = formatEbayMoney(shipDiscount, sym);
+                }
+
+                const overRow = container.querySelector('#sc-pmOverweightRow');
+                if (overRow) {
+                    overRow.style.display = overweightFee > 0 ? 'flex' : 'none';
+                    container.querySelector('#sc-pmOverweightVal').textContent = formatEbayMoney(overweightFee, sym);
+                }
+
+                const feeNote = container.querySelector('#sc-pmFeeNote');
+                if (feeNote) {
+                    feeNote.textContent = `* Poshmark Fee: 20% if ${sym}${region.flatThreshold}+, ${sym}${region.flatFee.toFixed(2)} if under ${sym}${region.flatThreshold}`;
+                }
+
+                const profitEl = container.querySelector('#sc-pmNetProfit');
+                profitEl.textContent = formatEbayMoney(res.netProfit, sym);
+                profitEl.style.color = res.netProfit < 0 ? '#ef4444' : (res.netProfit > 0 ? '#4ade80' : '#f8fafc');
+
+                const marginEl = container.querySelector('#sc-pmProfitMargin');
+                marginEl.textContent = `${res.profitMarginPct.toFixed(1)}%`;
+                marginEl.style.color = res.netProfit < 0 ? '#ef4444' : (res.netProfit > 0 ? '#4ade80' : '#f8fafc');
+
+                const roiSub = container.querySelector('#sc-pmRoiSub');
+                if (roiSub) {
+                    roiSub.textContent = res.roiPct !== null ? `ROI: ${res.roiPct.toFixed(0)}%` : 'ROI: -';
+                }
+
+                const beSub = container.querySelector('#sc-pmBreakEvenSub');
+                if (beSub) {
+                    beSub.textContent = `Break-Even: ${formatEbayMoney(res.breakEvenPrice, sym)}`;
+                }
+            }
+
+            const poshRevBtn = container.querySelector('#sc-poshRevBtn');
+            if (poshRevBtn) {
+                poshRevBtn.addEventListener('click', () => {
+                    const fresh = scrapeCurrentListing();
+                    if (fresh && fresh.isProductPage) {
+                        currentData = { ...currentData, ...fresh };
+                    }
+                    const currentSell = parseFloat(sellPriceInp.value) || currentData.price || 0;
+                    const currentCost = parseFloat(costInp.value) || 0;
+
+                    if (pmSalePriceInp) pmSalePriceInp.value = currentSell > 0 ? currentSell.toFixed(2) : '';
+                    if (pmCogsInp) pmCogsInp.value = currentCost > 0 ? currentCost.toFixed(2) : '';
+                    if (pmRegionSel) {
+                        const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+                        pmRegionSel.value = host.includes('poshmark.ca') ? 'posh_ca' : 'posh_us';
+                    }
+                    showView(viewPoshmark);
+                    calculatePoshmarkRev();
+                });
+            }
+
+            const backFromPoshBtn = container.querySelector('#sc-backFromPoshBtn');
+            if (backFromPoshBtn) {
+                backFromPoshBtn.addEventListener('click', () => {
+                    returnToMainView();
+                });
+            }
+
+            [
+                pmSalePriceInp, pmCogsInp, pmOtherCostInp, pmPromotedSpendInp,
+                pmShipDiscountPresetSel, pmCustomShipDiscInp, pmOverweightTierSel,
+                pmRegionSel, pmTaxRateInp
+            ].forEach(el => {
+                if (!el) return;
+                el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', calculatePoshmarkRev);
+            });
+
+            // Walmart Revenue Calculator State & Logic (WFS / FBM)
+            let wmMode = 'wfs'; // 'wfs' | 'fbm'
+            let manualWfsFee = null;
+
+            const wmModeWfsBtn = container.querySelector('#sc-wmModeWfsBtn');
+            const wmModeFbmBtn = container.querySelector('#sc-wmModeFbmBtn');
+            const wmModeSubtitle = container.querySelector('#sc-wmModeSubtitle');
+            const wmSizeTierBadge = container.querySelector('#sc-wmSizeTierBadge');
+            const wmCategorySel = container.querySelector('#sc-wmCategory');
+            const wmSellPriceInp = container.querySelector('#sc-wmSellPrice');
+            const wmCogsInp = container.querySelector('#sc-wmCogs');
+            const wmDimLInp = container.querySelector('#sc-wmDimL');
+            const wmDimWInp = container.querySelector('#sc-wmDimW');
+            const wmDimHInp = container.querySelector('#sc-wmDimH');
+            const wmDimUnitSel = container.querySelector('#sc-wmDimUnit');
+            const wmWeightInp = container.querySelector('#sc-wmWeight');
+            const wmWeightUnitSel = container.querySelector('#sc-wmWeightUnit');
+            const wmInboundCostInp = container.querySelector('#sc-wmInboundCost');
+            const wmMonthsStorageInp = container.querySelector('#sc-wmMonthsStorage');
+            const wmWfsApparelChk = container.querySelector('#sc-wmWfsApparel');
+            const wmWfsHazmatChk = container.querySelector('#sc-wmWfsHazmat');
+            const wmWfsQ4PeakChk = container.querySelector('#sc-wmWfsQ4Peak');
+            const wmFbmShipCostInp = container.querySelector('#sc-wmFbmShipCost');
+            const wmFbmShipChargeInp = container.querySelector('#sc-wmFbmShipCharge');
+            const wmWfsInputsSection = container.querySelector('#sc-wmWfsInputsSection');
+            const wmFbmInputsSection = container.querySelector('#sc-wmFbmInputsSection');
+            const wmWfsBreakdownRows = container.querySelector('#sc-wmWfsBreakdownRows');
+            const wmFbmBreakdownRows = container.querySelector('#sc-wmFbmBreakdownRows');
+            const wmWfsFeeInp = container.querySelector('#sc-wmWfsFeeInput');
+            const wmResetWfsBtn = container.querySelector('#sc-wmResetWfsBtn');
+
+            [
+                wmSellPriceInp, wmCogsInp, wmDimLInp, wmDimWInp, wmDimHInp,
+                wmWeightInp, wmInboundCostInp, wmMonthsStorageInp,
+                wmFbmShipCostInp, wmFbmShipChargeInp, wmWfsFeeInp
+            ].forEach(inp => {
+                if (inp) restrictToPositiveNumbers(inp);
+            });
+
+            function setWalmartMode(mode) {
+                wmMode = mode === 'fbm' ? 'fbm' : 'wfs';
+                const isWfs = wmMode === 'wfs';
+
+                if (wmModeWfsBtn) wmModeWfsBtn.className = `seller-calc-toggle-pill ${isWfs ? 'active-wfs' : ''}`;
+                if (wmModeFbmBtn) wmModeFbmBtn.className = `seller-calc-toggle-pill ${!isWfs ? 'active-fbm' : ''}`;
+                if (wmModeSubtitle) {
+                    wmModeSubtitle.textContent = isWfs ? '📦 WFS · Walmart Ships' : '🚚 FBM · You Ship';
+                    wmModeSubtitle.style.color = isWfs ? '#38bdf8' : '#60a5fa';
+                }
+                if (wmSizeTierBadge) wmSizeTierBadge.style.display = isWfs ? 'inline-block' : 'none';
+                if (wmWfsInputsSection) wmWfsInputsSection.style.display = isWfs ? 'block' : 'none';
+                if (wmFbmInputsSection) wmFbmInputsSection.style.display = isWfs ? 'none' : 'block';
+                if (wmWfsBreakdownRows) wmWfsBreakdownRows.style.display = isWfs ? 'block' : 'none';
+                if (wmFbmBreakdownRows) wmFbmBreakdownRows.style.display = isWfs ? 'none' : 'block';
+                const bdTitle = container.querySelector('#sc-wmBreakdownTitle');
+                if (bdTitle) bdTitle.textContent = isWfs ? 'WFS Fee Breakdown' : 'FBM Fee Breakdown';
+
+                calculateWalmartRev();
+            }
+
+            function calculateWalmartRev() {
+                if (!viewWalmart) return;
+                const isWfs = wmMode === 'wfs';
+                const catId = wmCategorySel ? wmCategorySel.value : 'home_kitchen';
+                const sellPrice = Math.max(0, parseFloat(wmSellPriceInp.value) || 0);
+                const cogs = Math.max(0, parseFloat(wmCogsInp.value) || 0);
+                const shipCharge = isWfs ? 0 : Math.max(0, parseFloat(wmFbmShipChargeInp.value) || 0);
+                const totalRevenue = sellPrice + shipCharge;
+
+                const ref = calculateWalmartReferralFee(totalRevenue, catId);
+                container.querySelector('#sc-wmReferralLabel').textContent = totalRevenue > 0
+                    ? `Referral Fee (${ref.effectiveRatePct.toFixed(1)}%)`
+                    : 'Referral Fee';
+                container.querySelector('#sc-wmReferralFee').textContent = formatAmzMoney(ref.referralFee);
+
+                let totalCostPerUnit = 0;
+                if (isWfs) {
+                    const dimFactor = (wmDimUnitSel && wmDimUnitSel.value === 'cm') ? (1 / 2.54) : 1;
+                    const lenIn = Math.max(0.1, parseFloat(wmDimLInp.value) || 8) * dimFactor;
+                    const widIn = Math.max(0.1, parseFloat(wmDimWInp.value) || 6) * dimFactor;
+                    const hgtIn = Math.max(0.1, parseFloat(wmDimHInp.value) || 4) * dimFactor;
+
+                    const rawWt = Math.max(0.05, parseFloat(wmWeightInp.value) || 0.8);
+                    const wtUnit = wmWeightUnitSel ? wmWeightUnitSel.value : 'lb';
+                    const weightLb = wtUnit === 'oz' ? (rawWt / 16) : (wtUnit === 'kg' ? (rawWt * 2.20462) : rawWt);
+
+                    const wfsInfo = classifyWalmartWfsSizeAndWeight(lenIn, widIn, hgtIn, weightLb);
+                    if (wmSizeTierBadge) wmSizeTierBadge.textContent = `${wfsInfo.sizeTier} · ${wfsInfo.shippingWeightLb} lb`;
+                    container.querySelector('#sc-wmShipWeightHint').textContent = `(${wfsInfo.shippingWeightLb} lb)`;
+                    container.querySelector('#sc-wmCuFtHint').textContent = wfsInfo.cubicFeet.toFixed(2);
+
+                    const autoWfsFee = sellPrice > 0 ? estimateWalmartWfsFee(wfsInfo, sellPrice, {
+                        isApparel: Boolean(wmWfsApparelChk && wmWfsApparelChk.checked),
+                        isHazmat: Boolean(wmWfsHazmatChk && wmWfsHazmatChk.checked)
+                    }) : 0;
+
+                    const wfsFee = manualWfsFee !== null ? manualWfsFee : autoWfsFee;
+                    if (manualWfsFee === null && wmWfsFeeInp && document.activeElement !== wmWfsFeeInp) {
+                        wmWfsFeeInp.value = autoWfsFee > 0 ? autoWfsFee.toFixed(2) : '0.00';
+                    }
+                    if (wmResetWfsBtn) wmResetWfsBtn.style.display = manualWfsFee !== null ? 'inline-block' : 'none';
+
+                    const months = Math.max(0, parseFloat(wmMonthsStorageInp.value) || 0);
+                    const isQ4 = Boolean(wmWfsQ4PeakChk && wmWfsQ4PeakChk.checked);
+                    const storageCost = sellPrice > 0 ? estimateWalmartWfsStorage(wfsInfo, months, isQ4) : 0;
+                    const inboundCost = Math.max(0, parseFloat(wmInboundCostInp.value) || 0);
+
+                    container.querySelector('#sc-wmStorageFeeVal').textContent = formatAmzMoney(storageCost);
+                    container.querySelector('#sc-wmInboundFeeVal').textContent = formatAmzMoney(inboundCost);
+
+                    totalCostPerUnit = cogs + ref.referralFee + wfsFee + storageCost + inboundCost;
+                } else {
+                    const fbmShipCost = Math.max(0, parseFloat(wmFbmShipCostInp.value) || 0);
+                    container.querySelector('#sc-wmFbmTotalSalesVal').textContent = formatAmzMoney(totalRevenue);
+                    container.querySelector('#sc-wmFbmShipCostVal').textContent = formatAmzMoney(fbmShipCost);
+                    totalCostPerUnit = cogs + ref.referralFee + fbmShipCost;
+                }
+
+                const netProfit = totalRevenue - totalCostPerUnit;
+                const netMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
+                const roi = cogs > 0 ? (netProfit / cogs) * 100 : null;
+
+                container.querySelector('#sc-wmTotalCostVal').textContent = formatAmzMoney(totalCostPerUnit);
+                container.querySelector('#sc-wmCostPerUnit').textContent = formatAmzMoney(totalCostPerUnit);
+
+                const profitEl = container.querySelector('#sc-wmNetProfit');
+                profitEl.textContent = formatAmzMoney(netProfit);
+                profitEl.style.color = netProfit < 0 ? '#ef4444' : (netProfit > 0 ? '#4ade80' : '#f8fafc');
+
+                const marginEl = container.querySelector('#sc-wmNetMargin');
+                marginEl.textContent = `${netMargin.toFixed(1)}%`;
+                marginEl.style.color = netMargin < 0 ? '#ef4444' : (netMargin > 0 ? '#4ade80' : '#f8fafc');
+
+                const roiEl = container.querySelector('#sc-wmRoiVal');
+                roiEl.textContent = roi !== null ? `${roi.toFixed(1)}%` : '-';
+                roiEl.style.color = roi !== null ? (roi < 0 ? '#ef4444' : '#4ade80') : '#94a3b8';
+            }
+
+            const walmartRevBtn = container.querySelector('#sc-walmartRevBtn');
+            if (walmartRevBtn) {
+                walmartRevBtn.addEventListener('click', () => {
+                    const fresh = scrapeCurrentListing();
+                    if (fresh && fresh.isProductPage) {
+                        currentData = { ...currentData, ...fresh };
+                    }
+                    const currentSell = parseFloat(sellPriceInp.value) || currentData.price || 0;
+                    const currentCost = parseFloat(costInp.value) || 0;
+                    if (wmSellPriceInp) wmSellPriceInp.value = currentSell > 0 ? currentSell.toFixed(2) : '';
+                    if (wmCogsInp) wmCogsInp.value = currentCost > 0 ? currentCost.toFixed(2) : '';
+
+                    if (wmCategorySel && currentData.walmartCategory) {
+                        wmCategorySel.value = currentData.walmartCategory;
+                        const catObj = getWalmartRevCategory(wmCategorySel.value);
+                        if (wmWfsApparelChk) wmWfsApparelChk.checked = Boolean(catObj.isApparel);
+                    }
+                    if (currentData.walmartSpecs) {
+                        const sp = currentData.walmartSpecs;
+                        if (wmDimLInp) wmDimLInp.value = sp.length;
+                        if (wmDimWInp) wmDimWInp.value = sp.width;
+                        if (wmDimHInp) wmDimHInp.value = sp.height;
+                        if (wmDimUnitSel) wmDimUnitSel.value = sp.dimUnit || 'in';
+                        if (wmWeightInp) wmWeightInp.value = sp.weight;
+                        if (wmWeightUnitSel) wmWeightUnitSel.value = sp.weightUnit || 'lb';
+                    }
+                    manualWfsFee = null;
+                    showView(viewWalmart);
+                    setWalmartMode(wmMode);
+                });
+            }
+
+            const backFromWalmartBtn = container.querySelector('#sc-backFromWalmartBtn');
+            if (backFromWalmartBtn) {
+                backFromWalmartBtn.addEventListener('click', () => {
+                    returnToMainView();
+                });
+            }
+
+            if (wmModeWfsBtn) wmModeWfsBtn.addEventListener('click', () => setWalmartMode('wfs'));
+            if (wmModeFbmBtn) wmModeFbmBtn.addEventListener('click', () => setWalmartMode('fbm'));
+
+            if (wmCategorySel) {
+                wmCategorySel.addEventListener('change', () => {
+                    const catObj = getWalmartRevCategory(wmCategorySel.value);
+                    if (wmWfsApparelChk) wmWfsApparelChk.checked = Boolean(catObj.isApparel);
+                    calculateWalmartRev();
+                });
+            }
+            if (wmWfsFeeInp) {
+                wmWfsFeeInp.addEventListener('input', () => {
+                    const parsed = parseFloat(wmWfsFeeInp.value);
+                    manualWfsFee = isNaN(parsed) ? 0 : Math.max(0, parsed);
+                    calculateWalmartRev();
+                });
+            }
+            if (wmResetWfsBtn) {
+                wmResetWfsBtn.addEventListener('click', () => {
+                    manualWfsFee = null;
+                    calculateWalmartRev();
+                });
+            }
+
+            [
+                wmSellPriceInp, wmCogsInp, wmDimLInp, wmDimWInp, wmDimHInp,
+                wmDimUnitSel, wmWeightInp, wmWeightUnitSel, wmInboundCostInp,
+                wmMonthsStorageInp, wmWfsApparelChk, wmWfsHazmatChk, wmWfsQ4PeakChk,
+                wmFbmShipCostInp, wmFbmShipChargeInp
+            ].forEach(el => {
+                if (!el) return;
+                el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', calculateWalmartRev);
+            });
+
+            // Etsy Revenue Calculator State & Logic
+            let etDiscountType = 'amt'; // 'amt' | 'pct'
+            const etSalePriceInp = container.querySelector('#sc-etSalePrice');
+            const etShipChargedInp = container.querySelector('#sc-etShipCharged');
+            const etDiscountValInp = container.querySelector('#sc-etDiscountVal');
+            const etDiscDollarBtn = container.querySelector('#sc-etDiscDollarBtn');
+            const etDiscPctBtn = container.querySelector('#sc-etDiscPctBtn');
+            const etItemCostInp = container.querySelector('#sc-etItemCost');
+            const etShipCostInp = container.querySelector('#sc-etShipCost');
+            const etOtherCostInp = container.querySelector('#sc-etOtherCost');
+            const etAdSpendInp = container.querySelector('#sc-etAdSpend');
+            const etCountrySel = container.querySelector('#sc-etCountry');
+            const etSalesTaxInp = container.querySelector('#sc-etSalesTax');
+            const etOffsiteAdsSel = container.querySelector('#sc-etOffsiteAds');
+
+            [
+                etSalePriceInp, etShipChargedInp, etDiscountValInp,
+                etItemCostInp, etShipCostInp, etOtherCostInp, etAdSpendInp, etSalesTaxInp
+            ].forEach(inp => {
+                if (inp) restrictToPositiveNumbers(inp);
+            });
+
+            function calculateEtsyRev() {
+                if (!viewEtsy) return;
+                const countryId = etCountrySel ? etCountrySel.value : 'us';
+                const offsiteRate = etOffsiteAdsSel ? parseFloat(etOffsiteAdsSel.value) || 0 : 0;
+
+                const res = calculateEtsyRevFees({
+                    countryId,
+                    salePrice: etSalePriceInp ? parseFloat(etSalePriceInp.value) || 0 : 0,
+                    shipCharged: etShipChargedInp ? parseFloat(etShipChargedInp.value) || 0 : 0,
+                    discountVal: etDiscountValInp ? parseFloat(etDiscountValInp.value) || 0 : 0,
+                    discountType: etDiscountType,
+                    itemCost: etItemCostInp ? parseFloat(etItemCostInp.value) || 0 : 0,
+                    shipCost: etShipCostInp ? parseFloat(etShipCostInp.value) || 0 : 0,
+                    otherCost: etOtherCostInp ? parseFloat(etOtherCostInp.value) || 0 : 0,
+                    etsyAdSpend: etAdSpendInp ? parseFloat(etAdSpendInp.value) || 0 : 0,
+                    salesTax: etSalesTaxInp ? parseFloat(etSalesTaxInp.value) || 0 : 0,
+                    offsiteRate
+                });
+
+                const sym = res.symbol;
+                const countryBadge = container.querySelector('#sc-etCountryBadge');
+                if (countryBadge) countryBadge.textContent = res.country.name;
+
+                container.querySelector('#sc-etHeaderFees').textContent = formatEbayMoney(res.totalEtsyFees, sym);
+                container.querySelector('#sc-etListingFeeVal').textContent = formatEbayMoney(res.listingFee, sym);
+                container.querySelector('#sc-etTxFeeVal').textContent = formatEbayMoney(res.transactionFee, sym);
+
+                const procPctStr = (res.country.procRate * 100).toFixed(0);
+                container.querySelector('#sc-etProcFeeLabel').textContent = `Payment Processing (${procPctStr}% + ${sym}${res.country.procFixed.toFixed(2)})`;
+                container.querySelector('#sc-etProcFeeVal').textContent = formatEbayMoney(res.paymentProcessingFee, sym);
+
+                const regRow = container.querySelector('#sc-etRegRow');
+                if (regRow) {
+                    regRow.style.display = res.country.regRate > 0 ? 'flex' : 'none';
+                    container.querySelector('#sc-etRegLabel').textContent = `Regulatory Operating Fee (${(res.country.regRate * 100).toFixed(2)}%)`;
+                    container.querySelector('#sc-etRegFeeVal').textContent = formatEbayMoney(res.regulatoryFee, sym);
+                }
+
+                const offsiteRow = container.querySelector('#sc-etOffsiteRow');
+                if (offsiteRow) {
+                    offsiteRow.style.display = offsiteRate > 0 ? 'flex' : 'none';
+                    container.querySelector('#sc-etOffsiteLabel').textContent = `Offsite Ads Fee (${(offsiteRate * 100).toFixed(0)}%)`;
+                    container.querySelector('#sc-etOffsiteFeeVal').textContent = formatEbayMoney(res.offsiteAdsFee, sym);
+                }
+
+                container.querySelector('#sc-etTotalFeesVal').textContent = formatEbayMoney(res.totalEtsyFees, sym);
+
+                const profitEl = container.querySelector('#sc-etNetProfitVal');
+                profitEl.textContent = formatEbayMoney(res.netProfit, sym);
+                profitEl.style.color = res.netProfit < 0 ? '#ef4444' : (res.netProfit > 0 ? '#4ade80' : '#f8fafc');
+
+                const marginEl = container.querySelector('#sc-etMarginVal');
+                marginEl.textContent = `${res.marginPct.toFixed(1)}%`;
+                marginEl.style.color = res.marginPct < 0 ? '#ef4444' : (res.marginPct > 0 ? '#4ade80' : '#f8fafc');
+
+                const roiEl = container.querySelector('#sc-etRoiVal');
+                roiEl.textContent = res.roiPct !== null ? `${res.roiPct.toFixed(1)}%` : '-';
+                roiEl.style.color = res.roiPct !== null ? (res.roiPct < 0 ? '#ef4444' : '#4ade80') : '#94a3b8';
+            }
+
+            const etsyRevBtn = container.querySelector('#sc-etsyRevBtn');
+            if (etsyRevBtn) {
+                etsyRevBtn.addEventListener('click', () => {
+                    const fresh = scrapeCurrentListing();
+                    if (fresh && fresh.isProductPage) {
+                        currentData = { ...currentData, ...fresh };
+                    }
+                    const currentSell = parseFloat(sellPriceInp.value) || currentData.price || 0;
+                    const currentCost = parseFloat(costInp.value) || 0;
+                    const currentShip = parseFloat(shippingInp.value) || currentData.shipping || 0;
+
+                    if (etSalePriceInp) etSalePriceInp.value = currentSell > 0 ? currentSell.toFixed(2) : '';
+                    if (etShipChargedInp) etShipChargedInp.value = currentShip > 0 ? currentShip.toFixed(2) : '0.00';
+                    if (etItemCostInp) etItemCostInp.value = currentCost > 0 ? currentCost.toFixed(2) : '';
+
+                    showView(viewEtsy);
+                    calculateEtsyRev();
+                });
+            }
+
+            const backFromEtsyBtn = container.querySelector('#sc-backFromEtsyBtn');
+            if (backFromEtsyBtn) {
+                backFromEtsyBtn.addEventListener('click', () => {
+                    returnToMainView();
+                });
+            }
+
+            if (etDiscDollarBtn) {
+                etDiscDollarBtn.addEventListener('click', () => {
+                    etDiscountType = 'amt';
+                    etDiscDollarBtn.classList.add('active');
+                    if (etDiscPctBtn) etDiscPctBtn.classList.remove('active');
+                    calculateEtsyRev();
+                });
+            }
+            if (etDiscPctBtn) {
+                etDiscPctBtn.addEventListener('click', () => {
+                    etDiscountType = 'pct';
+                    etDiscPctBtn.classList.add('active');
+                    if (etDiscDollarBtn) etDiscDollarBtn.classList.remove('active');
+                    calculateEtsyRev();
+                });
+            }
+
+            [
+                etSalePriceInp, etShipChargedInp, etDiscountValInp,
+                etItemCostInp, etShipCostInp, etOtherCostInp, etAdSpendInp,
+                etCountrySel, etSalesTaxInp, etOffsiteAdsSel
+            ].forEach(el => {
+                if (!el) return;
+                el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', calculateEtsyRev);
             });
 
             const openSourcingView = () => {
@@ -2712,6 +4397,9 @@
                 if (newData.category) selectedCategory = newData.category;
                 if (newData.amazonCategory) currentData.amazonCategory = newData.amazonCategory;
                 if (newData.amazonSpecs) currentData.amazonSpecs = newData.amazonSpecs;
+                if (newData.ebayCategory) currentData.ebayCategory = newData.ebayCategory;
+                if (newData.walmartCategory) currentData.walmartCategory = newData.walmartCategory;
+                if (newData.walmartSpecs) currentData.walmartSpecs = newData.walmartSpecs;
 
                 if (!isWindowExpanded) {
                     const badgeSpan = container.querySelector('#sc-floatingBadgeBtn span');
@@ -2724,6 +4412,22 @@
                     const amazonRevBtn = container.querySelector('#sc-amazonRevBtn');
                     if (amazonRevBtn) {
                         amazonRevBtn.style.display = isAmazonComSite() ? 'flex' : 'none';
+                    }
+                    const ebayRevBtn = container.querySelector('#sc-ebayRevBtn');
+                    if (ebayRevBtn) {
+                        ebayRevBtn.style.display = isEbayComSite() ? 'flex' : 'none';
+                    }
+                    const poshRevBtn = container.querySelector('#sc-poshRevBtn');
+                    if (poshRevBtn) {
+                        poshRevBtn.style.display = isPoshmarkSite() ? 'flex' : 'none';
+                    }
+                    const walmartRevBtn = container.querySelector('#sc-walmartRevBtn');
+                    if (walmartRevBtn) {
+                        walmartRevBtn.style.display = isWalmartSite() ? 'flex' : 'none';
+                    }
+                    const etsyRevBtn = container.querySelector('#sc-etsyRevBtn');
+                    if (etsyRevBtn) {
+                        etsyRevBtn.style.display = isEtsySite() ? 'flex' : 'none';
                     }
                     const banner = container.querySelector('#sc-rateBanner');
                     const vMain = container.querySelector('#seller-calc-view-main');
